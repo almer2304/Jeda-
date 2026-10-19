@@ -56,7 +56,11 @@ class JedaAccessibilityService : AccessibilityService() {
         activeService = this
         overlayManager = OverlayManager.getInstance(this)
         BlockRulesManager.loadRules(this)
-        BootReceiver.scheduleWatchdogAlarm(this, 180_000L)
+        if (!AppMonitorService.isServiceRunning && BlockRulesManager.hasAnyActiveRules(this)) {
+            BootReceiver.ensureServicesRunning(this)
+        } else {
+            BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
+        }
         startSafetyCheckLoop()
     }
 
@@ -68,22 +72,24 @@ class JedaAccessibilityService : AccessibilityService() {
             while (isActive) {
                 delay(1000)
                 try {
-                    var currentPkg = lastForegroundPackage
-                    if (currentPkg.isEmpty() || LauncherHelper.isLauncher(this@JedaAccessibilityService, currentPkg)) {
-                        val activeNode = try { rootInActiveWindow } catch (e: Exception) { null }
-                        val activePkg = activeNode?.packageName?.toString()
-                        activeNode?.recycle()
-                        if (!activePkg.isNullOrEmpty() && !LauncherHelper.isLauncherOrSystem(this@JedaAccessibilityService, activePkg)) {
-                            currentPkg = activePkg
-                            lastForegroundPackage = activePkg
-                        } else {
-                            // Fallback to UsageStatsHelper for video/SurfaceView apps like TikTok where rootInActiveWindow can be null
-                            val usagePkg = UsageStatsHelper.getForegroundApp(this@JedaAccessibilityService)
-                            if (!usagePkg.isNullOrEmpty() && !LauncherHelper.isLauncherOrSystem(this@JedaAccessibilityService, usagePkg)) {
-                                currentPkg = usagePkg
-                                lastForegroundPackage = usagePkg
-                            }
-                        }
+                    OverlayPermissionGuard.tick(this@JedaAccessibilityService)
+
+                    if (!AppMonitorService.isServiceRunning && BlockRulesManager.hasAnyActiveRules(this@JedaAccessibilityService)) {
+                        BootReceiver.ensureServicesRunning(this@JedaAccessibilityService)
+                    }
+
+                    val activeNode = try { rootInActiveWindow } catch (e: Exception) { null }
+                    val activePkg = activeNode?.packageName?.toString()
+                    activeNode?.recycle()
+                    val usagePkg = UsageStatsHelper.getForegroundApp(this@JedaAccessibilityService)
+
+                    var currentPkg = when {
+                        !activePkg.isNullOrEmpty() && activePkg != this@JedaAccessibilityService.packageName && !LauncherHelper.isSystemUi(activePkg) -> activePkg
+                        !usagePkg.isNullOrEmpty() && usagePkg != this@JedaAccessibilityService.packageName && !LauncherHelper.isSystemUi(usagePkg) -> usagePkg
+                        else -> lastForegroundPackage
+                    }
+                    if (currentPkg.isNotEmpty() && !overlayManager.isExitingBlockedApp(currentPkg)) {
+                        lastForegroundPackage = currentPkg
                     }
 
                     // 1. Ignore if empty, Jeda's own overlay/views, or SystemUI
@@ -128,7 +134,7 @@ class JedaAccessibilityService : AccessibilityService() {
                     val isBlocked = BlockRulesManager.isAppBlocked(currentPkg, this@JedaAccessibilityService)
 
                     if (isBlocked) {
-                        if (!overlayManager.isShowing()) {
+                        if (!overlayManager.isShowing() && !overlayManager.isExitingBlockedApp(currentPkg)) {
                             currentlyBlockedPackage = currentPkg
                             lastBlockedOverlayShownTime = System.currentTimeMillis()
                             overlayManager.showOverlay(currentPkg)
@@ -217,6 +223,11 @@ class JedaAccessibilityService : AccessibilityService() {
                 currentlyBlockedPackage = ""
             }
             lastForegroundPackage = packageName
+            return
+        }
+
+        // Ignore trailing window focus events from a blocked app right after user tapped "Kembali ke Beranda"
+        if (overlayManager.isExitingBlockedApp(packageName)) {
             return
         }
 

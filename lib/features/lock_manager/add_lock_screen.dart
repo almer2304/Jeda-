@@ -966,21 +966,27 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  if (hasApp) ...[
-                    AppIconWidget(
-                      packageName: _selectedApp!['packageName'],
-                      size: 22,
-                      borderRadius: JedaRadii.borderR8,
+              Expanded(
+                child: Row(
+                  children: [
+                    if (hasApp) ...[
+                      AppIconWidget(
+                        packageName: _selectedApp!['packageName'],
+                        size: 22,
+                        borderRadius: JedaRadii.borderR8,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(
+                      child: Text(
+                        'Rentang Jam Harian (${_intervals.length})',
+                        style: JedaTypography.labelBold,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const SizedBox(width: 8),
                   ],
-                  Text(
-                    'Rentang Jam Harian (${_intervals.length})',
-                    style: JedaTypography.labelBold,
-                  ),
-                ],
+                ),
               ),
               InkWell(
                 onTap: _addInterval,
@@ -1042,7 +1048,10 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 6,
+                                runSpacing: 4,
                                 children: [
                                   Text(
                                     it.formattedRange,
@@ -1051,13 +1060,11 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
                                       fontSize: 15,
                                     ),
                                   ),
-                                  if (it.isMidnightCrossing) ...[
-                                    const SizedBox(width: 6),
+                                  if (it.isMidnightCrossing)
                                     const JedaBadge(
                                       label: 'Lintas Malam',
                                       variant: JedaBadgeVariant.info,
                                     ),
-                                  ],
                                 ],
                               ),
                               const SizedBox(height: 2),
@@ -1073,6 +1080,8 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
                           icon: const Icon(Icons.copy_outlined, size: 16, color: JedaColors.textSecondary),
                           tooltip: 'Salin Interval',
                           padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                           constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                           onPressed: () => _copyInterval(idx),
                         ),
@@ -1081,6 +1090,8 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
                           icon: const Icon(Icons.edit_outlined, size: 16, color: JedaColors.primary),
                           tooltip: 'Atur dengan Jam Bulat',
                           padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                           constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                           onPressed: () => _openIntervalEditorSheet(idx),
                         ),
@@ -1090,6 +1101,8 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
                             icon: const Icon(Icons.delete_outline, size: 16, color: JedaColors.error),
                             tooltip: 'Hapus Interval',
                             padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                             constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                             onPressed: () => _deleteInterval(idx),
                           ),

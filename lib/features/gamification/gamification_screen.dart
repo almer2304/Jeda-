@@ -12,6 +12,7 @@ import '../../core/theme/jeda_typography.dart';
 import '../../core/widgets/jeda_card.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_button.dart';
+import '../../core/widgets/app_icon_widget.dart';
 import '../challenges/create_challenge_screen.dart';
 import '../challenges/challenge_detail_screen.dart';
 
@@ -45,6 +46,14 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
 
   String _leaderboardType = 'points';
   final String _leaderboardScope = 'global';
+
+  List<NotificationItemModel> _notifications = [];
+  final Set<String> _seenNotificationIds = {};
+  int _unreadNotificationsCount = 0;
+
+  // In-memory cache for user profiles to prevent repeated API calls
+  final Map<String, Map<String, dynamic>> _userProfileCache = {};
+  final Map<String, DateTime> _userProfileCacheTime = {};
 
   Timer? _autoRefreshTimer;
 
@@ -80,59 +89,100 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
       final api = ref.read(apiServiceProvider);
       final isLoggedIn = await api.isLoggedIn();
 
-      final results = await Future.wait([
-        api.getLeaderboard(type: 'points', scope: _leaderboardScope),
-        api.getLeaderboard(type: 'streak', scope: _leaderboardScope),
-        api.getAllBadges(),
-        api.getGlobalChallenges(),
-      ]);
-      final pointsLb = results[0];
-      final streakLb = results[1];
-      final badgesRes = results[2] as List<BadgeModel>;
-      final globalChallengesRes = results[3] as List<ChallengeModel>;
+      // Guard each public request independently to prevent unhandled async errors when offline
+      dynamic pointsLb;
+      dynamic streakLb;
+      List<BadgeModel> badgesRes = [];
+      List<ChallengeModel> globalChallengesRes = [];
+
+      try {
+        pointsLb = await api.getLeaderboard(type: 'points', scope: _leaderboardScope);
+      } catch (_) {}
+
+      try {
+        streakLb = await api.getLeaderboard(type: 'streak', scope: _leaderboardScope);
+      } catch (_) {}
+
+      try {
+        badgesRes = await api.getAllBadges();
+      } catch (_) {}
+
+      try {
+        globalChallengesRes = await api.getGlobalChallenges();
+      } catch (_) {}
+
+      // If all online endpoints fail, device is offline or server is unreachable
+      final isOffline = pointsLb == null && streakLb == null && badgesRes.isEmpty && globalChallengesRes.isEmpty;
+      if (isOffline) {
+        if (mounted) {
+          setState(() {
+            _error = 'offline';
+            _isLoading = false;
+          });
+        }
+        return;
+      }
 
       List<ChallengeModel> myChallengesRes = [];
       List<UserModel> friendsRes = [];
       List<UserModel> followingRes = [];
       List<UserModel> followersRes = [];
+      List<NotificationItemModel> notificationsRes = [];
 
       if (isLoggedIn) {
         try {
           final res = await Future.wait([
-            api.getMyChallenges(),
-            api.getFriends(),
-            api.getFollowing(),
-            api.getFollowers(),
+            api.getMyChallenges().catchError((_) => <ChallengeModel>[]),
+            api.getFriends().catchError((_) => <UserModel>[]),
+            api.getFollowing().catchError((_) => <UserModel>[]),
+            api.getFollowers().catchError((_) => <UserModel>[]),
+            api.getNotifications(limit: 30).catchError((_) => <NotificationItemModel>[]),
           ]);
           myChallengesRes = res[0] as List<ChallengeModel>;
           friendsRes = res[1] as List<UserModel>;
           followingRes = res[2] as List<UserModel>;
           followersRes = res[3] as List<UserModel>;
+          notificationsRes = res[4] as List<NotificationItemModel>;
         } catch (_) {}
       }
 
       final followingIds = followingRes.map((u) => u.id).toSet();
+      final unreadCount = notificationsRes.where((n) => !n.isRead).length;
+
+      // Detect any new unread notifications that we haven't seen in this session
+      final newNotifs = notificationsRes.where((n) => !n.isRead && !_seenNotificationIds.contains(n.id)).toList();
+      for (final n in newNotifs) {
+        _seenNotificationIds.add(n.id);
+      }
 
       if (mounted) {
         setState(() {
-          _leaderboardCache['points'] = pointsLb;
-          _leaderboardCache['streak'] = streakLb;
-          _leaderboard = _leaderboardCache[_leaderboardType] ?? pointsLb;
+          if (pointsLb != null) _leaderboardCache['points'] = pointsLb;
+          if (streakLb != null) _leaderboardCache['streak'] = streakLb;
+          _leaderboard = _leaderboardCache[_leaderboardType] ?? pointsLb ?? [];
           _badges = badgesRes;
           _globalChallenges = globalChallengesRes;
           _myChallenges = myChallengesRes;
           _friends = friendsRes;
           _following = followingRes;
           _followers = followersRes;
+          _notifications = notificationsRes;
+          _unreadNotificationsCount = unreadCount;
           _followingUserIds.clear();
           _followingUserIds.addAll(followingIds);
+          _error = null;
           _isLoading = false;
         });
+
+        // Trigger WhatsApp style popup banner for new notifications
+        if (newNotifs.isNotEmpty && silent) {
+          _showWhatsAppStyleNotification(newNotifs.first);
+        }
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = 'offline';
           _isLoading = false;
         });
       }
@@ -299,6 +349,32 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         actions: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications_none_rounded, color: JedaColors.textSecondary),
+                onPressed: _showNotificationsSheet,
+                tooltip: 'Notifikasi',
+              ),
+              if (_unreadNotificationsCount > 0)
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: JedaColors.error,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 8,
+                      minHeight: 8,
+                    ),
+                  ),
+                ),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, color: JedaColors.textSecondary),
             onPressed: () => _loadAllData(),
@@ -326,29 +402,7 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: JedaColors.primary))
           : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.cloud_off_outlined, size: 48, color: JedaColors.textTertiary),
-                        const SizedBox(height: 12),
-                        Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: JedaTypography.bodySecondary.copyWith(color: JedaColors.error),
-                        ),
-                        const SizedBox(height: 16),
-                        JedaButton(
-                          label: 'Coba Lagi',
-                          isFullWidth: false,
-                          onPressed: () => _loadAllData(),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
+              ? _buildOfflineValidationView()
               : TabBarView(
                   controller: _tabController,
                   children: [
@@ -374,6 +428,102 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
                     ),
                   ],
                 ),
+    );
+  }
+
+  Widget _buildOfflineValidationView() {
+    return RefreshIndicator(
+      onRefresh: () => _loadAllData(),
+      color: JedaColors.primary,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 80,
+                height: 80,
+                decoration: BoxDecoration(
+                  color: JedaColors.primarySoft.withValues(alpha: 0.3),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.wifi_off_rounded,
+                  size: 40,
+                  color: JedaColors.primaryDark,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Pastikan Anda Terhubung dengan Internet',
+                style: JedaTypography.heading3.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: JedaColors.textPrimary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Pastikan internet Anda lancar untuk mengakses data Komunitas, Peringkat, dan Tantangan bersama.',
+                style: JedaTypography.body.copyWith(
+                  color: JedaColors.textSecondary,
+                  height: 1.5,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: JedaColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: JedaColors.border.withValues(alpha: 0.6)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.shield_outlined,
+                      color: JedaColors.primary,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Fitur penguncian aplikasi, batas waktu layar, dan jadwal tetap aktif bekerja normal di perangkat Anda.',
+                        style: JedaTypography.caption.copyWith(
+                          color: JedaColors.textSecondary,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 28),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () => _loadAllData(),
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                  label: const Text('Coba Hubungkan Kembali'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: JedaColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -454,6 +604,7 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         backgroundColor: isTop1 ? JedaColors.surface : JedaColors.surface,
                         borderColor: isTop1 ? JedaColors.primary : JedaColors.border,
+                        onTap: () => _showUserProfileModal(item['id']?.toString() ?? ''),
                         child: Row(
                           children: [
                             Container(
@@ -717,6 +868,7 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
   Widget _buildUserCard(UserModel user, bool isFollowing, bool isLoadingAction) {
     return JedaCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      onTap: () => _showUserProfileModal(user.id),
       child: Row(
         children: [
           CircleAvatar(
@@ -1227,6 +1379,673 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
                 ),
         ),
       ],
+    );
+  }
+
+  // =========================================================================
+  // DETAIL PROFIL USER, MOTIVASI & DETAIL PENGUNCIAN APLIKASI
+  // =========================================================================
+  Future<Map<String, dynamic>?> _fetchUserProfileWithCache(String userId) async {
+    final cached = _userProfileCache[userId];
+    final cachedTime = _userProfileCacheTime[userId];
+
+    // Return cached profile if valid (cached within 2 minutes)
+    if (cached != null && cachedTime != null && DateTime.now().difference(cachedTime) < const Duration(minutes: 2)) {
+      return cached;
+    }
+
+    final fresh = await ref.read(apiServiceProvider).getUserProfile(userId);
+    if (fresh != null) {
+      _userProfileCache[userId] = fresh;
+      _userProfileCacheTime[userId] = DateTime.now();
+    }
+    return fresh ?? cached;
+  }
+
+  void _showUserProfileModal(String userId) {
+    if (userId.isEmpty) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black54,
+      builder: (dialogContext) {
+        final screenHeight = MediaQuery.of(dialogContext).size.height;
+        return Center(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+            constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
+            decoration: BoxDecoration(
+              color: JedaColors.surface,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.15),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              color: Colors.transparent,
+              child: FutureBuilder<Map<String, dynamic>?>(
+                future: _fetchUserProfileWithCache(userId),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const SizedBox(
+                      height: 200,
+                      child: Center(child: CircularProgressIndicator(color: JedaColors.primary)),
+                    );
+                  }
+
+                  if (snapshot.hasError || !snapshot.hasData || snapshot.data == null) {
+                    return Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.error_outline_rounded, size: 48, color: JedaColors.error),
+                          const SizedBox(height: 12),
+                          const Text('Gagal memuat profil pengguna', style: JedaTypography.body),
+                          const SizedBox(height: 16),
+                          JedaButton(
+                            label: 'Tutup',
+                            onPressed: () => Navigator.pop(dialogContext),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  final profile = snapshot.data!;
+                  final user = UserModel.fromJson(profile);
+                  final isMutual = profile['is_mutual_friend'] == true;
+                  final activeLocks = user.activeLocks;
+
+                  return ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Detail Profil & Aktivitas',
+                            style: JedaTypography.labelBold.copyWith(
+                              fontSize: 13,
+                              color: JedaColors.textTertiary,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 20, color: JedaColors.textSecondary),
+                            onPressed: () => Navigator.pop(dialogContext),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 12, color: JedaColors.border),
+                      const SizedBox(height: 8),
+                      // Header Profile
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 28,
+                            backgroundColor: JedaColors.primarySoft,
+                            child: Text(
+                              user.name.isNotEmpty ? user.name.substring(0, 1).toUpperCase() : 'U',
+                              style: JedaTypography.heading2.copyWith(color: JedaColors.primary),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        user.name,
+                                        style: JedaTypography.heading3.copyWith(fontWeight: FontWeight.bold),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 20, color: JedaColors.textTertiary),
+                                      onPressed: () => Navigator.pop(dialogContext),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '@${user.username}',
+                                  style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (isMutual)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: JedaColors.primarySoft,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.handshake_rounded, size: 12, color: JedaColors.primary),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              'Teman Saling Follow',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: JedaColors.primaryDark,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    if (!isMutual && user.isFollower)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: JedaColors.surfaceSecondary,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: const Text(
+                                          'Mengikuti Anda',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: JedaColors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      // Stats Row
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: const BoxDecoration(
+                          color: JedaColors.surfaceSecondary,
+                          borderRadius: JedaRadii.borderR12,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _buildProfileStatCol('Poin', '${user.totalPoints}', Icons.stars_rounded, JedaColors.primary),
+                            _buildProfileStatCol('Streak', '${user.currentStreakDays}h', Icons.local_fire_department_rounded, JedaColors.warning),
+                            _buildProfileStatCol('Terkunci', '${activeLocks.length}', Icons.lock_outline_rounded, JedaColors.information),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Section: Aplikasi yang Sedang Dikunci (Leaderboard transparency)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Aplikasi Sedang Dikunci (${activeLocks.length})',
+                            style: JedaTypography.labelBold.copyWith(fontSize: 15),
+                          ),
+                          Text(
+                            'Realtime',
+                            style: JedaTypography.caption.copyWith(color: JedaColors.primary, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (activeLocks.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: const BoxDecoration(
+                            color: JedaColors.surfaceSecondary,
+                            borderRadius: JedaRadii.borderR12,
+                          ),
+                          child: const Center(
+                            child: Text(
+                              'Pengguna ini belum memiliki aplikasi yang sedang dikunci saat ini.',
+                              textAlign: TextAlign.center,
+                              style: JedaTypography.bodySecondary,
+                            ),
+                          ),
+                        )
+                      else
+                        ...activeLocks.map((lock) => _buildLockedAppDetailCard(lock, isMutual: isMutual)),
+
+                      // Section: Motivasi & Detail Aktivitas Teman (Khusus yang sudah berteman)
+                      if (isMutual) ...[
+                        const SizedBox(height: 20),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                JedaColors.primary.withValues(alpha: 0.08),
+                                JedaColors.primarySoft,
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: JedaRadii.borderR16,
+                            border: Border.all(color: JedaColors.primary.withValues(alpha: 0.3)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.psychology_rounded, color: JedaColors.primary, size: 20),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Aktivitas & Komitmen Teman',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14.5,
+                                      color: JedaColors.primaryDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                user.bio?.isNotEmpty == true
+                                    ? '"${user.bio}"'
+                                    : '"Fokus mengurangi screen time dan membangun kebiasaan produktif bersama teman di Jeda."',
+                                style: JedaTypography.body.copyWith(
+                                  fontStyle: FontStyle.italic,
+                                  color: JedaColors.textPrimary,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Divider(height: 1, color: JedaColors.border),
+                              const SizedBox(height: 12),
+                              Text(
+                                '💡 Tips: Sebagai teman saling follow, Anda dapat saling mengingatkan dan memantau apakah teman Anda berhasil bertahan tanpa membuka paksa aplikasi terkunci!',
+                                style: JedaTypography.caption.copyWith(
+                                  color: JedaColors.textSecondary,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProfileStatCol(String label, String value, IconData icon, Color color) {
+    return Column(
+      children: [
+        Icon(icon, size: 20, color: color),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: JedaTypography.labelBold.copyWith(fontSize: 15),
+        ),
+        Text(
+          label,
+          style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary, fontSize: 11),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLockedAppDetailCard(LockedAppModel lock, {required bool isMutual}) {
+    final isScheduled = lock.lockType == 'scheduled';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: JedaColors.surface,
+        borderRadius: JedaRadii.borderR12,
+        border: Border.all(color: JedaColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AppIconWidget(
+                packageName: lock.packageName,
+                size: 38,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      lock.appName,
+                      style: JedaTypography.labelBold.copyWith(fontSize: 14),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isScheduled ? JedaColors.informationSoft : JedaColors.warningSoft,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            isScheduled ? 'Jadwal Teratur' : 'Kunci (${lock.durationHours} Jam)',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: isScheduled ? JedaColors.information : JedaColors.warning,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          lock.packageName,
+                          style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary, fontSize: 10.5),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Tampilkan motivasi/fokus goal jika ada (sangat berguna bagi teman saling terhubung)
+          if (lock.focusGoal != null && lock.focusGoal!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: JedaColors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.flag_rounded, size: 14, color: JedaColors.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Tujuan: ${lock.focusGoal}',
+                      style: JedaTypography.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: JedaColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (lock.description != null && lock.description!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4.0),
+              child: Text(
+                'Catatan: "${lock.description}"',
+                style: JedaTypography.caption.copyWith(
+                  fontStyle: FontStyle.italic,
+                  color: JedaColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // =========================================================================
+  // WHATSAPP STYLE IN-APP NOTIFICATION BANNER & MODAL
+  // =========================================================================
+  void _showWhatsAppStyleNotification(NotificationItemModel item) {
+    if (!mounted) return;
+
+    final isGlobal = item.type == 'challenge_global';
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        backgroundColor: const Color(0xFF075E54), // WhatsApp Dark Green
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        duration: const Duration(seconds: 6),
+        content: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: const BoxDecoration(
+                color: Color(0xFF25D366), // WhatsApp Light Green
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 18),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        action: isGlobal
+            ? SnackBarAction(
+                label: 'Lihat Lainnya',
+                textColor: const Color(0xFF25D366),
+                onPressed: () {
+                  // Switch to Challenges tab
+                  _tabController.animateTo(2);
+                },
+              )
+            : SnackBarAction(
+                label: 'Buka',
+                textColor: Colors.white,
+                onPressed: () {
+                  if (item.type == 'follow' || item.type == 'follow_back') {
+                    final uid = item.data['userId']?.toString();
+                    if (uid != null) _showUserProfileModal(uid);
+                  } else {
+                    _tabController.animateTo(2);
+                  }
+                },
+              ),
+      ),
+    );
+  }
+
+  void _showNotificationsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          builder: (context, scrollController) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: JedaColors.surface,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Pemberitahuan',
+                          style: JedaTypography.heading3.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        if (_notifications.isNotEmpty)
+                          TextButton(
+                            onPressed: () async {
+                              await ref.read(apiServiceProvider).markNotificationsRead();
+                              setState(() {
+                                _unreadNotificationsCount = 0;
+                              });
+                              if (context.mounted) Navigator.pop(context);
+                            },
+                            child: const Text('Tandai Dibaca', style: TextStyle(color: JedaColors.primary, fontSize: 13)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1, color: JedaColors.border),
+                  Expanded(
+                    child: _notifications.isEmpty
+                        ? const Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.notifications_off_outlined, size: 48, color: JedaColors.textTertiary),
+                                SizedBox(height: 12),
+                                Text('Belum ada notifikasi baru', style: JedaTypography.bodySecondary),
+                              ],
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollController,
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _notifications.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (context, index) {
+                              final item = _notifications[index];
+                              final isGlobal = item.type == 'challenge_global';
+
+                              return JedaCard(
+                                padding: const EdgeInsets.all(12),
+                                backgroundColor: item.isRead ? JedaColors.surface : JedaColors.primarySoft.withValues(alpha: 0.3),
+                                borderColor: item.isRead ? JedaColors.border : JedaColors.primary.withValues(alpha: 0.4),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  if (item.type == 'follow' || item.type == 'follow_back') {
+                                    final uid = item.data['userId']?.toString();
+                                    if (uid != null) _showUserProfileModal(uid);
+                                  } else {
+                                    _tabController.animateTo(2);
+                                  }
+                                },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          item.type == 'follow'
+                                              ? Icons.person_add_rounded
+                                              : item.type == 'follow_back'
+                                                  ? Icons.handshake_rounded
+                                                  : item.type == 'challenge_invite'
+                                                      ? Icons.flag_rounded
+                                                      : item.type == 'challenge_accepted'
+                                                          ? Icons.local_fire_department_rounded
+                                                          : Icons.public_rounded,
+                                          size: 18,
+                                          color: JedaColors.primary,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            item.title,
+                                            style: JedaTypography.labelBold.copyWith(fontSize: 13.5),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      item.body,
+                                      style: JedaTypography.bodySecondary.copyWith(fontSize: 12.5),
+                                    ),
+                                    if (isGlobal) ...[
+                                      const SizedBox(height: 8),
+                                      InkWell(
+                                        onTap: () {
+                                          Navigator.pop(context);
+                                          _tabController.animateTo(2);
+                                        },
+                                        child: Text(
+                                          'Lihat tantangan publik lainnya →',
+                                          style: JedaTypography.caption.copyWith(
+                                            color: JedaColors.primary,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

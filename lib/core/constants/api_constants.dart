@@ -44,4 +44,8 @@ class ApiConstants {
   static const String badges = '/badges';
   static const String myBadges = '/badges/my';
   static const String checkBadges = '/badges/check';
+
+  // Notification endpoints
+  static const String notifications = '/notifications';
+  static const String markNotificationsRead = '/notifications/read';
 }

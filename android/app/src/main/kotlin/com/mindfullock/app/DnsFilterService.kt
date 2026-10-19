@@ -22,16 +22,14 @@ class DnsFilterService : VpnService() {
         var isRunning = false
 
         fun start(context: Context) {
-            val prefs = context.getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("dns_filter_enabled", true).apply()
+            BlockRulesManager.saveDnsFilterEnabled(context, true)
             
             val intent = Intent(context, DnsFilterService::class.java)
             context.startService(intent)
         }
 
         fun stop(context: Context) {
-            val prefs = context.getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("dns_filter_enabled", false).apply()
+            BlockRulesManager.saveDnsFilterEnabled(context, false)
 
             val intent = Intent(context, DnsFilterService::class.java)
             context.stopService(intent)

@@ -14,6 +14,9 @@
     tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:ignore="ProtectedPermissions" />
 
     <application
         android:label="Jeda"
@@ -24,6 +27,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:autoRemoveFromRecents="true"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -45,9 +49,26 @@
         <!-- Service Stubs -->
         <service
             android:name=".AppMonitorService"
+            android:directBootAware="true"
             android:foregroundServiceType="specialUse"
             android:stopWithTask="false"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".JedaKeepAliveJobService"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+
+        <service
+            android:name="com.transsion.push.service.PushJobIntentService"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
             
         <service
             android:name=".DnsFilterService"
@@ -69,14 +90,27 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <!-- Boot & Watchdog Receiver -->
-        <receiver android:name=".BootReceiver" android:exported="true">
-            <intent-filter>
+        <receiver
+            android:name=".BootReceiver"
+            android:directBootAware="true"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.USER_PRESENT"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
                 <action android:name="com.mindfullock.app.ACTION_WATCHDOG_CHECK"/>
+                <action android:name="com.mindfullock.app.ACTION_SCHEDULE_BOUNDARY"/>
             </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jeda_appwidget_info" />
         </receiver>
 
         <!-- Device Admin -->
@@ -99,7 +133,9 @@
         <!-- Accessibility Service -->
         <service
             android:name=".JedaAccessibilityService"
+            android:directBootAware="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:stopWithTask="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

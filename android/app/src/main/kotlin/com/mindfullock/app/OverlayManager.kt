@@ -42,6 +42,9 @@ class OverlayManager private constructor(context: Context) {
     var lastHomeClickTime = 0L
         private set
     @Volatile
+    var lastOverlayShownTime = 0L
+        private set
+    @Volatile
     var lastBlockedPackageName = ""
         private set
     @Volatile
@@ -68,12 +71,17 @@ class OverlayManager private constructor(context: Context) {
     }
 
     fun isExitingBlockedApp(packageName: String): Boolean {
-        return false
+        return System.currentTimeMillis() - lastHomeClickTime < 1800L &&
+            packageName.isNotEmpty() &&
+            packageName == lastBlockedPackageName
     }
 
     fun showOverlay(packageName: String) {
         if (LauncherHelper.isLauncherOrSystem(appContext, packageName)) {
             hideOverlay()
+            return
+        }
+        if (isExitingBlockedApp(packageName)) {
             return
         }
 
@@ -91,6 +99,9 @@ class OverlayManager private constructor(context: Context) {
             hideOverlayInternal()
             return
         }
+        if (isExitingBlockedApp(packageName)) {
+            return
+        }
 
         pendingHomeHideRunnable?.let {
             mainHandler.removeCallbacks(it)
@@ -103,13 +114,17 @@ class OverlayManager private constructor(context: Context) {
         }
 
         if (isOverlayShowing) return
-        if (!isPermissionGranted()) return
+        if (!isPermissionGranted()) {
+            OverlayPermissionGuard.tick(appContext)
+            return
+        }
 
         lastBlockedPackageName = packageName
+        lastOverlayShownTime = System.currentTimeMillis()
 
         val ruleInfo = BlockRulesManager.getRuleForPackage(packageName)
         val isQuota = ruleInfo?.optBoolean("isQuota", false) ?: false
-        val dailyCount = incrementAndGetDailyAttemptCount()
+        val (dailyCount, didIncrementAttempt) = incrementAndGetDailyAttemptCount()
 
         try {
             val windowLayoutParams = WindowManager.LayoutParams(
@@ -266,14 +281,7 @@ class OverlayManager private constructor(context: Context) {
                         pendingHomeHideRunnable = null
                     }
                     pendingHomeHideRunnable = hideRunnable
-                    mainHandler.postDelayed(hideRunnable, 150)
-
-                    // If user exceeded tolerance (>= 5 times), pop a WhatsApp-style heads-up notification on Home Screen
-                    if (dailyCount >= 5) {
-                        mainHandler.postDelayed({
-                            showToleranceExceededHeadsUpNotification(packageName, appLabel, dailyCount)
-                        }, 400)
-                    }
+                    mainHandler.postDelayed(hideRunnable, 350)
                 }
             }
             btnContainer.addView(backButton)
@@ -377,8 +385,9 @@ class OverlayManager private constructor(context: Context) {
             overlayView = rootLayout
             windowManager.addView(overlayView, windowLayoutParams)
             isOverlayShowing = true
+            lastOverlayShownTime = System.currentTimeMillis()
 
-            if (dailyCount >= 5) {
+            if (didIncrementAttempt && dailyCount >= 5) {
                 showToleranceExceededHeadsUpNotification(packageName, appLabel, dailyCount)
             }
 
@@ -393,22 +402,24 @@ class OverlayManager private constructor(context: Context) {
         }
     }
 
-    private fun incrementAndGetDailyAttemptCount(): Int {
-        val prefs = appContext.getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
+    private fun incrementAndGetDailyAttemptCount(): Pair<Int, Boolean> {
+        val prefs = BlockRulesManager.getSafePrefs(appContext)
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val savedDate = prefs.getString("daily_attempt_date", "") ?: ""
-        var count = if (savedDate == today) prefs.getInt("daily_attempt_count", 0) else 0
+        val savedDate = prefs?.getString("daily_attempt_date", "") ?: ""
+        var count = if (savedDate == today) (prefs?.getInt("daily_attempt_count", 0) ?: 0) else 0
 
         val now = System.currentTimeMillis()
+        var didIncrement = false
         if (now - lastAttemptIncrementTime > 3000L) {
             count += 1
+            didIncrement = true
             lastAttemptIncrementTime = now
-            prefs.edit()
-                .putString("daily_attempt_date", today)
-                .putInt("daily_attempt_count", count)
-                .apply()
+            prefs?.edit()
+                ?.putString("daily_attempt_date", today)
+                ?.putInt("daily_attempt_count", count)
+                ?.apply()
         }
-        return count.coerceAtLeast(1)
+        return Pair(count.coerceAtLeast(1), didIncrement)
     }
 
     private fun resolveAppLabel(packageName: String, fallback: String): String {
@@ -490,6 +501,7 @@ class OverlayManager private constructor(context: Context) {
 
     private fun hideOverlayInternal() {
         try {
+            JedaAccessibilityService.clearBlockedState()
             pendingHomeHideRunnable?.let {
                 mainHandler.removeCallbacks(it)
                 pendingHomeHideRunnable = null

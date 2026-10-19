@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -470,6 +471,38 @@ class ApiService {
       return null;
     } on DioException catch (e) {
       throw _handleError(e);
+    }
+  }
+
+  // =========================================================================
+  // NOTIFICATIONS METHODS
+  // =========================================================================
+
+  Future<List<NotificationItemModel>> getNotifications({int limit = 20}) async {
+    try {
+      final res = await _dio.get(
+        ApiConstants.notifications,
+        queryParameters: {'limit': limit},
+      );
+      if (res.data != null && res.data['notifications'] != null) {
+        final list = res.data['notifications'] as List;
+        return list.map((e) => NotificationItemModel.fromJson(e as Map<String, dynamic>)).toList();
+      }
+      return [];
+    } on DioException catch (e) {
+      debugPrint("Failed to fetch notifications: '${e.message}'.");
+      return [];
+    }
+  }
+
+  Future<void> markNotificationsRead([List<String>? ids]) async {
+    try {
+      await _dio.post(
+        ApiConstants.markNotificationsRead,
+        data: {'ids': ids ?? []},
+      );
+    } on DioException catch (e) {
+      debugPrint("Failed to mark notifications read: '${e.message}'.");
     }
   }
 

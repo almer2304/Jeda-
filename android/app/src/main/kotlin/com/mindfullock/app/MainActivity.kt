@@ -26,7 +26,15 @@ import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
+import android.app.ActivityManager
+
 class MainActivity : FlutterActivity() {
+    companion object {
+        @Volatile
+        var isActivityVisible: Boolean = false
+            private set
+    }
+
     private val METHOD_CHANNEL = "com.mindfullock/control"
     private val EVENT_CHANNEL = "com.mindfullock/app_events"
     private val VPN_REQUEST_CODE = 1001
@@ -68,9 +76,21 @@ class MainActivity : FlutterActivity() {
         checkAndSendAdminAttempt(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        isActivityVisible = true
+    }
+
     override fun onResume() {
         super.onResume()
+        isActivityVisible = true
+        OverlayPermissionGuard.tick(this)
         checkAndSendAdminAttempt(intent)
+    }
+
+    override fun onStop() {
+        isActivityVisible = false
+        super.onStop()
     }
 
     private fun checkAndSendAdminAttempt(currIntent: Intent?) {
@@ -104,11 +124,11 @@ class MainActivity : FlutterActivity() {
 
         // Pre-load rules and ensure AppMonitorService runs if rules are present
         BlockRulesManager.loadRules(this)
-        val initialPrefs = getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-        val savedRulesJson = initialPrefs.getString("blocked_rules_json", null)
-        if (savedRulesJson != null && savedRulesJson != "[]") {
+        val savedRulesJson = BlockRulesManager.getBlockedRulesJson(this)
+        if (!savedRulesJson.isNullOrEmpty() && savedRulesJson != "[]") {
             try {
                 val serviceIntent = Intent(this, AppMonitorService::class.java).apply {
+                    action = "android.service.quicksettings.action.QS_TILE"
                     putExtra("blocked_packages", savedRulesJson)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -139,7 +159,9 @@ class MainActivity : FlutterActivity() {
                     "startMonitoring" -> {
                         val args = call.arguments as? Map<*, *>
                         val blockedRules = args?.get("blocked_packages") as? List<Map<String, Any>>
-                        val intent = Intent(this, AppMonitorService::class.java)
+                        val intent = Intent(this, AppMonitorService::class.java).apply {
+                            action = "android.service.quicksettings.action.QS_TILE"
+                        }
                         if (blockedRules != null) {
                             val jsonArray = JSONArray()
                             for (map in blockedRules) {
@@ -157,8 +179,7 @@ class MainActivity : FlutterActivity() {
                             }
                             val jsonString = jsonArray.toString()
                             BlockRulesManager.updateRules(jsonString)
-                            val prefs = getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-                            prefs.edit().putString("blocked_rules_json", jsonString).apply()
+                            BlockRulesManager.saveBlockedRulesJson(this, jsonString)
                             intent.putExtra("blocked_packages", jsonString)
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -166,12 +187,14 @@ class MainActivity : FlutterActivity() {
                         } else {
                             startService(intent)
                         }
+                        BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
                         result.success(null)
                     }
                     "stopMonitoring" -> {
                         BlockRulesManager.updateRules("[]")
-                        val prefs = getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-                        prefs.edit().putString("blocked_rules_json", "[]").apply()
+                        BlockRulesManager.saveBlockedRulesJson(this, "[]")
+                        OverlayPermissionGuard.clearNagNotifications(this)
+                        JedaKeepAliveJobService.scheduleKeepAliveJobs(this)
                         stopService(Intent(this, AppMonitorService::class.java))
                         result.success(null)
                     }
@@ -195,17 +218,23 @@ class MainActivity : FlutterActivity() {
                             }
                             val jsonString = jsonArray.toString()
                             BlockRulesManager.updateRules(jsonString)
-                            val prefs = getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-                            prefs.edit().putString("blocked_rules_json", jsonString).apply()
+                            BlockRulesManager.saveBlockedRulesJson(this, jsonString)
 
                             val intent = Intent("UPDATE_BLOCKED_LIST")
                             intent.putExtra("blocked_packages", jsonString)
                             LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
+                            BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
                         }
                         result.success(null)
                     }
                     "checkUsagePermission" -> {
                         result.success(UsageStatsHelper.isPermissionGranted(this))
+                    }
+                    "getAppUsageComparison" -> {
+                        val packageName = call.argument<String>("package_name") ?: ""
+                        val lockStartTime = call.argument<Number>("lock_start_time")?.toLong() ?: 0L
+                        val stats = UsageStatsHelper.getAppUsageComparison(this, packageName, lockStartTime)
+                        result.success(stats)
                     }
                     "openUsageSettings" -> {
                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -358,8 +387,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "getNativeQuotaUsage" -> {
                         BlockRulesManager.checkAndResetDailyQuotas(this)
-                        val prefs = getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-                        val jsonString = prefs.getString("blocked_rules_json", null)
+                        val jsonString = BlockRulesManager.getBlockedRulesJson(this)
                         val usageMap = mutableMapOf<String, Int>()
                         if (jsonString != null) {
                             try {
@@ -397,6 +425,12 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        isActivityVisible = false
+        try {
+            if (BlockRulesManager.hasAnyActiveRules(this)) {
+                BootReceiver.scheduleWatchdogAlarm(this, 600L)
+            }
+        } catch (_: Exception) {}
         super.onDestroy()
         LocalBroadcastManager.getInstance(this).unregisterReceiver(blockEventReceiver)
     }

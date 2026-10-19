@@ -2,17 +2,120 @@ package com.mindfullock.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.os.UserManager
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
 object BlockRulesManager {
+    private const val PREFS_NAME = "JedaNativePrefs"
+    private const val KEY_BLOCKED_RULES = "blocked_rules_json"
+    private const val KEY_DNS_ENABLED = "dns_filter_enabled"
+
     private val blockedRules = mutableListOf<JSONObject>()
     @Volatile
     private var lastLoadedJson: String? = null
     @Volatile
     private var lastQuotaTickMillis: Long = 0L
+
+    fun isUserUnlocked(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                um?.isUserUnlocked ?: true
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getDeviceProtectedPrefs(context: Context): SharedPreferences? {
+        return try {
+            val appCtx = context.applicationContext ?: context
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                appCtx.createDeviceProtectedStorageContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            } else {
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getCredentialPrefsOrNull(context: Context): SharedPreferences? {
+        if (!isUserUnlocked(context)) return null
+        return try {
+            val appCtx = context.applicationContext ?: context
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getSafePrefs(context: Context): SharedPreferences? {
+        return getCredentialPrefsOrNull(context) ?: getDeviceProtectedPrefs(context)
+    }
+
+    @Synchronized
+    fun saveBlockedRulesJson(context: Context, jsonString: String) {
+        try {
+            getCredentialPrefsOrNull(context)?.edit()?.putString(KEY_BLOCKED_RULES, jsonString)?.commit()
+        } catch (_: Exception) {}
+        try {
+            getDeviceProtectedPrefs(context)?.edit()?.putString(KEY_BLOCKED_RULES, jsonString)?.commit()
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
+    fun getBlockedRulesJson(context: Context): String? {
+        val cePrefs = getCredentialPrefsOrNull(context)
+        val dpPrefs = getDeviceProtectedPrefs(context)
+
+        val ceJson = try { cePrefs?.getString(KEY_BLOCKED_RULES, null) } catch (_: Exception) { null }
+        val dpJson = try { dpPrefs?.getString(KEY_BLOCKED_RULES, null) } catch (_: Exception) { null }
+
+        if (!ceJson.isNullOrEmpty() && ceJson != "[]") {
+            if (dpJson != ceJson) {
+                try {
+                    dpPrefs?.edit()?.putString(KEY_BLOCKED_RULES, ceJson)?.commit()
+                } catch (_: Exception) {}
+            }
+            return ceJson
+        }
+
+        if (!dpJson.isNullOrEmpty() && dpJson != "[]") {
+            if (cePrefs != null && ceJson != dpJson) {
+                try {
+                    cePrefs.edit().putString(KEY_BLOCKED_RULES, dpJson).commit()
+                } catch (_: Exception) {}
+            }
+            return dpJson
+        }
+
+        return ceJson ?: dpJson
+    }
+
+    fun saveDnsFilterEnabled(context: Context, enabled: Boolean) {
+        try {
+            getCredentialPrefsOrNull(context)?.edit()?.putBoolean(KEY_DNS_ENABLED, enabled)?.commit()
+        } catch (_: Exception) {}
+        try {
+            getDeviceProtectedPrefs(context)?.edit()?.putBoolean(KEY_DNS_ENABLED, enabled)?.commit()
+        } catch (_: Exception) {}
+    }
+
+    fun isDnsFilterEnabled(context: Context): Boolean {
+        val cePrefs = getCredentialPrefsOrNull(context)
+        val dpPrefs = getDeviceProtectedPrefs(context)
+        val ceVal = try { cePrefs?.getBoolean(KEY_DNS_ENABLED, false) } catch (_: Exception) { null }
+        val dpVal = try { dpPrefs?.getBoolean(KEY_DNS_ENABLED, false) } catch (_: Exception) { null }
+        return (ceVal == true) || (dpVal == true)
+    }
 
     private fun getTodayDateString(): String {
         val calendar = Calendar.getInstance()
@@ -41,8 +144,7 @@ object BlockRulesManager {
                 val jsonArray = JSONArray(blockedRules)
                 val newJson = jsonArray.toString()
                 lastLoadedJson = newJson
-                val prefs = context.getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-                prefs.edit().putString("blocked_rules_json", newJson).apply()
+                saveBlockedRulesJson(context, newJson)
 
                 val intent = Intent("QUOTA_RESET_EVENT")
                 LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
@@ -55,8 +157,7 @@ object BlockRulesManager {
     @Synchronized
     fun loadRules(context: Context) {
         try {
-            val prefs = context.getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-            val jsonString = prefs.getString("blocked_rules_json", null)
+            val jsonString = getBlockedRulesJson(context)
             if (jsonString != null) {
                 if (jsonString != lastLoadedJson || blockedRules.isEmpty()) {
                     updateRules(jsonString)
@@ -210,8 +311,7 @@ object BlockRulesManager {
                 val jsonArray = JSONArray(blockedRules)
                 val newJson = jsonArray.toString()
                 lastLoadedJson = newJson
-                val prefs = context.getSharedPreferences("JedaNativePrefs", Context.MODE_PRIVATE)
-                prefs.edit().putString("blocked_rules_json", newJson).apply()
+                saveBlockedRulesJson(context, newJson)
 
                 val intent = Intent("QUOTA_USAGE_TICK")
                 intent.putExtra("package_name", packageName)

@@ -11,6 +11,7 @@ import '../../core/theme/jeda_radii.dart';
 import '../../core/theme/jeda_spacing.dart';
 import '../../core/theme/jeda_typography.dart';
 import '../../core/widgets/app_icon_widget.dart';
+import '../../core/widgets/app_usage_comparison_card.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_bottom_sheet.dart';
 import '../../core/widgets/jeda_button.dart';
@@ -321,6 +322,14 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
         'start_time': l.startTime.toIso8601String(),
         'duration_hours': l.durationHours,
         'is_active': l.isActive,
+        'focus_goal': l.focusGoal,
+        'description': l.description,
+        'schedule_details': {
+          'scheduled_start': l.scheduledStart,
+          'scheduled_end': l.scheduledEnd,
+          'scheduled_days': l.scheduledDays,
+          'intervals': l.intervalsJson,
+        },
       }).toList();
       api.syncLocks(lockDataList);
     }
@@ -778,6 +787,13 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                 ),
 
                 const SizedBox(height: 16),
+                AppUsageComparisonCard(
+                  packageName: lock.packageName,
+                  appName: lock.appName,
+                  lockStartTime: lock.startTime,
+                ),
+
+                const SizedBox(height: 16),
                 if (!isScheduled) ...[
                   JedaCard(
                     backgroundColor: JedaColors.surfaceSecondary,
@@ -1202,6 +1218,15 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                   description: quota.description,
                   onEditTap: () => _openEditQuota(quota, ctx),
                 ),
+
+                if (quota.packageNames.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  AppUsageComparisonCard(
+                    packageName: quota.packageNames.first,
+                    appName: quota.appNames.isNotEmpty ? quota.appNames.first : quota.groupName,
+                    lockStartTime: quota.lastResetDate,
+                  ),
+                ],
 
                 const SizedBox(height: 16),
                 JedaCard(

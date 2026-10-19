@@ -23,8 +23,9 @@ class AuthNotifier extends StateNotifier<AsyncValue<UserModel?>> {
       }
       final user = await _apiService.getMe();
       state = AsyncValue.data(user);
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
+    } catch (_) {
+      // Offline fallback: don't crash the app with an error state, treat as offline mode
+      state = const AsyncValue.data(null);
     }
   }
 

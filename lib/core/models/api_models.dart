@@ -14,6 +14,8 @@ class UserModel {
   final int followingCount;
   final bool isFollowing;
   final bool isFollower;
+  final bool isMutualFriend;
+  final List<LockedAppModel> activeLocks;
   final DateTime? createdAt;
 
   UserModel({
@@ -32,6 +34,8 @@ class UserModel {
     this.followingCount = 0,
     this.isFollowing = false,
     this.isFollower = false,
+    this.isMutualFriend = false,
+    this.activeLocks = const [],
     this.createdAt,
   });
 
@@ -53,6 +57,8 @@ class UserModel {
     int? followingCount,
     bool? isFollowing,
     bool? isFollower,
+    bool? isMutualFriend,
+    List<LockedAppModel>? activeLocks,
     DateTime? createdAt,
   }) {
     return UserModel(
@@ -71,11 +77,20 @@ class UserModel {
       followingCount: followingCount ?? this.followingCount,
       isFollowing: isFollowing ?? this.isFollowing,
       isFollower: isFollower ?? this.isFollower,
+      isMutualFriend: isMutualFriend ?? this.isMutualFriend,
+      activeLocks: activeLocks ?? this.activeLocks,
       createdAt: createdAt ?? this.createdAt,
     );
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    List<LockedAppModel> locks = [];
+    if (json['active_locks'] != null && json['active_locks'] is List) {
+      locks = (json['active_locks'] as List)
+          .map((l) => LockedAppModel.fromJson(l as Map<String, dynamic>))
+          .toList();
+    }
+
     return UserModel(
       id: json['id'] as String? ?? '',
       email: json['email'] as String? ?? '',
@@ -96,6 +111,8 @@ class UserModel {
           : 0,
       isFollowing: json['is_following'] as bool? ?? false,
       isFollower: json['is_follower'] as bool? ?? false,
+      isMutualFriend: json['is_mutual_friend'] as bool? ?? false,
+      activeLocks: locks,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -119,8 +136,93 @@ class UserModel {
       'following_count': followingCount,
       'is_following': isFollowing,
       'is_follower': isFollower,
+      'is_mutual_friend': isMutualFriend,
       'created_at': createdAt?.toIso8601String(),
     };
+  }
+}
+
+class LockedAppModel {
+  final String? id;
+  final String appName;
+  final String packageName;
+  final String lockType;
+  final DateTime? startTime;
+  final int durationHours;
+  final String? focusGoal;
+  final String? description;
+  final dynamic scheduleDetails;
+
+  LockedAppModel({
+    this.id,
+    required this.appName,
+    required this.packageName,
+    required this.lockType,
+    this.startTime,
+    this.durationHours = 24,
+    this.focusGoal,
+    this.description,
+    this.scheduleDetails,
+  });
+
+  factory LockedAppModel.fromJson(Map<String, dynamic> json) {
+    return LockedAppModel(
+      id: json['id'] as String?,
+      appName: json['app_name'] as String? ?? 'Aplikasi',
+      packageName: json['package_name'] as String? ?? '',
+      lockType: json['lock_type'] as String? ?? 'direct',
+      startTime: json['start_time'] != null
+          ? DateTime.tryParse(json['start_time'].toString())
+          : null,
+      durationHours: json['duration_hours'] as int? ?? 24,
+      focusGoal: json['focus_goal'] as String?,
+      description: json['description'] as String?,
+      scheduleDetails: json['schedule_details'],
+    );
+  }
+}
+
+class NotificationItemModel {
+  final String id;
+  final String userId;
+  final String type; // follow, follow_back, challenge_invite, challenge_accepted, challenge_global
+  final String title;
+  final String body;
+  final Map<String, dynamic> data;
+  final bool isRead;
+  final DateTime createdAt;
+
+  NotificationItemModel({
+    required this.id,
+    required this.userId,
+    required this.type,
+    required this.title,
+    required this.body,
+    this.data = const {},
+    this.isRead = false,
+    required this.createdAt,
+  });
+
+  factory NotificationItemModel.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> parsedData = {};
+    if (json['data'] != null) {
+      if (json['data'] is Map) {
+        parsedData = Map<String, dynamic>.from(json['data'] as Map);
+      }
+    }
+
+    return NotificationItemModel(
+      id: json['id'] as String? ?? '',
+      userId: json['user_id'] as String? ?? '',
+      type: json['type'] as String? ?? 'general',
+      title: json['title'] as String? ?? '',
+      body: json['body'] as String? ?? '',
+      data: parsedData,
+      isRead: json['is_read'] as bool? ?? false,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+    );
   }
 }
 

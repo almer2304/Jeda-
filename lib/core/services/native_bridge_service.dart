@@ -151,6 +151,25 @@ class NativeBridgeService {
     }
   }
 
+  Future<Map<String, dynamic>?> getAppUsageComparison(
+    String packageName,
+    int lockStartTimeMillis,
+  ) async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>(
+        'getAppUsageComparison',
+        {
+          'package_name': packageName,
+          'lock_start_time': lockStartTimeMillis,
+        },
+      );
+      return res;
+    } catch (e) {
+      debugPrint("Failed to get app usage comparison: $e");
+      return null;
+    }
+  }
+
   Stream<String> get appBlockedEvents {
     return _eventChannel.receiveBroadcastStream().map((dynamic event) => event.toString());
   }

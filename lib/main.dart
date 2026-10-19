@@ -5,12 +5,54 @@ import 'core/models/lock_entry.dart';
 import 'core/models/blocked_domain.dart';
 import 'core/models/quota_entry.dart';
 import 'core/theme/jeda_theme.dart';
+import 'core/theme/jeda_colors.dart';
+import 'core/theme/jeda_typography.dart';
 import 'core/services/storage_service.dart';
 import 'features/onboarding/feature_walkthrough_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Prevent red screen of death on any unhandled widget build errors
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Material(
+      color: JedaColors.background,
+      child: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28.0, vertical: 24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: const BoxDecoration(
+                    color: JedaColors.primarySoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.wifi_off_rounded, size: 32, color: JedaColors.primaryDark),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Pastikan Anda Terhubung dengan Internet',
+                  style: JedaTypography.labelBold,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Pastikan internet Anda lancar untuk menyinkronkan data cloud. Fitur penguncian dan detoks lokal tetap aktif melindungi Anda.',
+                  style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary, height: 1.4),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  };
   
   // Initialize Hive for local storage
   await Hive.initFlutter();
