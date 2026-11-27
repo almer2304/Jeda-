@@ -136,7 +136,6 @@ class MainActivity : FlutterActivity() {
         if (!savedRulesJson.isNullOrEmpty() && savedRulesJson != "[]") {
             try {
                 val serviceIntent = Intent(this, AppMonitorService::class.java).apply {
-                    action = "android.service.quicksettings.action.QS_TILE"
                     putExtra("blocked_packages", savedRulesJson)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -168,8 +167,7 @@ class MainActivity : FlutterActivity() {
                         val args = call.arguments as? Map<*, *>
                         val blockedRules = args?.get("blocked_packages") as? List<Map<String, Any>>
                         val intent = Intent(this, AppMonitorService::class.java).apply {
-                            action = "android.service.quicksettings.action.QS_TILE"
-                        }
+                                }
                         if (blockedRules != null) {
                             val jsonArray = JSONArray()
                             for (map in blockedRules) {

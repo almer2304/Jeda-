@@ -8,13 +8,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 
+/**
+ * Standard persisted JobService watchdog that ensures AppMonitorService
+ * is restored if terminated by the OS while blocking rules are active.
+ */
 class JedaKeepAliveJobService : JobService() {
 
     companion object {
         private const val JOB_ID_PERIODIC = 9101
         private const val JOB_ID_IMMEDIATE = 9102
 
-        fun scheduleKeepAliveJobs(context: Context, immediateDelayMs: Long = 1000L) {
+        fun scheduleKeepAliveJobs(context: Context, immediateDelayMs: Long = 5_000L) {
             try {
                 val jsonString = BlockRulesManager.getBlockedRulesJson(context)
                 val jobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
@@ -27,13 +31,10 @@ class JedaKeepAliveJobService : JobService() {
 
                 val componentName = ComponentName(context, JedaKeepAliveJobService::class.java)
 
-                // Also schedule Transsion Griffin whitelisted PushJobIntentService
-                com.transsion.push.service.PushJobIntentService.schedulePushJobs(context, immediateDelayMs)
-
-                // 1. Immediate / short-delay recovery job (survives task swipe)
+                // 1. Short-delay persisted recovery job (survives task swipe)
                 val immediateBuilder = JobInfo.Builder(JOB_ID_IMMEDIATE, componentName)
-                    .setMinimumLatency(immediateDelayMs.coerceAtLeast(500L))
-                    .setOverrideDeadline((immediateDelayMs + 2000L).coerceAtLeast(1500L))
+                    .setMinimumLatency(immediateDelayMs.coerceAtLeast(1_000L))
+                    .setOverrideDeadline((immediateDelayMs + 30_000L).coerceAtLeast(15_000L))
                     .setPersisted(true)
 
                 jobScheduler.schedule(immediateBuilder.build())
@@ -60,10 +61,6 @@ class JedaKeepAliveJobService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         try {
             BootReceiver.ensureServicesRunning(applicationContext, isBootOrUnlockEvent = true)
-            if (params?.jobId == JOB_ID_IMMEDIATE) {
-                // Re-arm a follow-up check 60 seconds later
-                scheduleKeepAliveJobs(applicationContext, 60_000L)
-            }
         } catch (e: Exception) {
             e.printStackTrace()
         }

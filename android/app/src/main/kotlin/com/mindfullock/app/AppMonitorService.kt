@@ -10,11 +10,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.os.IBinder
-import android.util.DisplayMetrics
 import androidx.core.app.NotificationCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import kotlinx.coroutines.*
@@ -29,43 +26,7 @@ class AppMonitorService : Service() {
     }
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private var keepAliveVirtualDisplay: VirtualDisplay? = null
 
-    @Synchronized
-    private fun ensureKeepAliveVirtualDisplay() {
-        try {
-            val currentDisplay = keepAliveVirtualDisplay?.display
-            if (currentDisplay != null && currentDisplay.isValid) {
-                return
-            }
-            keepAliveVirtualDisplay?.release()
-            keepAliveVirtualDisplay = null
-
-            val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
-            val density = resources.displayMetrics.densityDpi.takeIf { it > 0 } ?: DisplayMetrics.DENSITY_DEFAULT
-            keepAliveVirtualDisplay = dm.createVirtualDisplay(
-                "JedaFocusGuardDisplay",
-                1,
-                1,
-                density,
-                null,
-                0
-            )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    @Synchronized
-    private fun releaseKeepAliveVirtualDisplay() {
-        try {
-            keepAliveVirtualDisplay?.release()
-        } catch (_: Exception) {
-        } finally {
-            keepAliveVirtualDisplay = null
-        }
-    }
-    
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == "UPDATE_BLOCKED_LIST") {
@@ -87,7 +48,6 @@ class AppMonitorService : Service() {
                 return
             }
             BlockRulesManager.loadRules(this@AppMonitorService)
-            ensureKeepAliveVirtualDisplay()
             BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
         }
     }
@@ -97,7 +57,6 @@ class AppMonitorService : Service() {
         isServiceRunning = true
         createNotificationChannel()
         startForegroundServiceWithNotification()
-        ensureKeepAliveVirtualDisplay()
 
         BlockRulesManager.loadRules(this)
         BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
@@ -115,11 +74,15 @@ class AppMonitorService : Service() {
                 addAction(Intent.ACTION_SHUTDOWN)
                 addAction(Intent.ACTION_REBOOT)
             }
-            registerReceiver(screenReceiver, screenFilter)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(screenReceiver, screenFilter)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        
+
         // Start background app monitor loop and watchdog
         startMonitoringLoop()
         startWatchdog()
@@ -175,7 +138,7 @@ class AppMonitorService : Service() {
                                 quotaAccumulatedMs = 0L
                             }
 
-                            // 2. Blocking logic (Always active even alongside AccessibilityService for zero-gap reliability)
+                            // 2. Blocking logic (Evaluates direct, scheduled, and quota rules on each tick)
                             val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this@AppMonitorService)
                             if (isBlocked) {
                                 if (!overlayManager.isShowing() && !overlayManager.isExitingBlockedApp(foregroundApp)) {
@@ -187,7 +150,6 @@ class AppMonitorService : Service() {
                                     LocalBroadcastManager.getInstance(this@AppMonitorService).sendBroadcast(intent)
                                 }
                             } else {
-                                // Only hide if the blocked app is no longer blocked or user switched to an allowed app
                                 if (overlayManager.isShowing() && !BlockRulesManager.isAppBlocked(overlayManager.lastBlockedPackageName, this@AppMonitorService)) {
                                     withContext(Dispatchers.Main) {
                                         overlayManager.hideOverlay()
@@ -208,7 +170,6 @@ class AppMonitorService : Service() {
         scope.launch {
             while (isActive) {
                 try {
-                    ensureKeepAliveVirtualDisplay()
                     val dnsEnabled = BlockRulesManager.isDnsFilterEnabled(this@AppMonitorService)
                     if (dnsEnabled && !DnsFilterService.isRunning) {
                         val dnsIntent = Intent(this@AppMonitorService, DnsFilterService::class.java)
@@ -227,7 +188,6 @@ class AppMonitorService : Service() {
         isServiceRunning = true
         createNotificationChannel()
         startForegroundServiceWithNotification()
-        ensureKeepAliveVirtualDisplay()
 
         intent?.getStringExtra("blocked_packages")?.let {
             BlockRulesManager.updateRules(it)
@@ -252,7 +212,7 @@ class AppMonitorService : Service() {
             .build().apply {
                 flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
             }
-            
+
         startForeground(1, notification)
     }
 
@@ -273,14 +233,13 @@ class AppMonitorService : Service() {
         }
     }
 
-    private fun scheduleImmediateRestartIfNeeded() {
+    private fun scheduleRestartIfNeeded() {
         try {
             if (!BlockRulesManager.hasAnyActiveRules(this)) return
 
-            BootReceiver.scheduleWatchdogAlarm(this, 600L)
+            BootReceiver.scheduleWatchdogAlarm(this, 5_000L)
 
             val restartServiceIntent = Intent(applicationContext, AppMonitorService::class.java).also {
-                it.action = "android.service.quicksettings.action.QS_TILE"
                 it.setPackage(packageName)
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -291,20 +250,11 @@ class AppMonitorService : Service() {
                 PendingIntent.getService(applicationContext, 1, restartServiceIntent, flags)
             }
             val alarmService = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val triggerAt = System.currentTimeMillis() + 700L
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    val info = AlarmManager.AlarmClockInfo(triggerAt, restartServicePendingIntent)
-                    alarmService.setAlarmClock(info, restartServicePendingIntent)
-                } else {
-                    alarmService.setExact(AlarmManager.RTC_WAKEUP, triggerAt, restartServicePendingIntent)
-                }
-            } catch (_: Exception) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmService.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, restartServicePendingIntent)
-                } else {
-                    alarmService.set(AlarmManager.RTC_WAKEUP, triggerAt, restartServicePendingIntent)
-                }
+            val triggerAt = System.currentTimeMillis() + 5_000L
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmService.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, restartServicePendingIntent)
+            } else {
+                alarmService.set(AlarmManager.RTC_WAKEUP, triggerAt, restartServicePendingIntent)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -312,14 +262,13 @@ class AppMonitorService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        scheduleImmediateRestartIfNeeded()
+        scheduleRestartIfNeeded()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         isServiceRunning = false
-        releaseKeepAliveVirtualDisplay()
-        scheduleImmediateRestartIfNeeded()
+        scheduleRestartIfNeeded()
         super.onDestroy()
         scope.cancel()
         LocalBroadcastManager.getInstance(this).unregisterReceiver(updateReceiver)
