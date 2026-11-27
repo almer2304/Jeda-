@@ -351,7 +351,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                     // Check VPN conflict & Private DNS before asking VPN permission
                     final vpnEnv = await ref.read(nativeBridgeServiceProvider).getVpnEnvironmentStatus();
-                    if (!mounted) return;
+                    if (!context.mounted) return;
 
                     if (vpnEnv['hasOtherVpn'] == true) {
                       await showDialog<void>(
@@ -470,7 +470,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 if (nextVal) {
                   await ref.read(nativeBridgeServiceProvider).removeDeviceAdmin();
                 }
-                if (mounted) {
+                if (context.mounted) {
                   setState(() => _isDemoMode = nextVal);
                   _refreshPermissions();
                   ScaffoldMessenger.of(context).showSnackBar(
