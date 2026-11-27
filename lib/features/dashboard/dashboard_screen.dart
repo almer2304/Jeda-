@@ -98,6 +98,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   int _hoursSaved = 0;
   int _streakDays = 0;
   bool _isWarningDialogShowing = false;
+  final Set<String> _activeChallengePackages = {};
 
   @override
   void initState() {
@@ -139,6 +140,8 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   }
 
   Future<void> _handleBlockedAppAttempt(String packageName) async {
+    // Privacy guarantee: only report forced-open attempts when user is actively participating in a challenge for this package
+    if (!_activeChallengePackages.contains(packageName)) return;
     try {
       final api = ref.read(apiServiceProvider);
       if (await api.isLoggedIn()) {
@@ -313,23 +316,14 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       } catch (_) {}
     }
 
-    if (await api.isLoggedIn() && active.isNotEmpty) {
+    // Opt-in rule sync only (default OFF for solo privacy). Minimal payload: no app_name or schedule details.
+    if (storage.isCloudRuleSyncEnabled() && await api.isLoggedIn() && active.isNotEmpty) {
       final lockDataList = active.map((l) => {
         'id': l.id,
         'package_name': l.packageName,
-        'app_name': l.appName,
         'lock_type': l.isScheduled ? 'scheduled' : 'direct',
-        'start_time': l.startTime.toIso8601String(),
         'duration_hours': l.durationHours,
         'is_active': l.isActive,
-        'focus_goal': l.focusGoal,
-        'description': l.description,
-        'schedule_details': {
-          'scheduled_start': l.scheduledStart,
-          'scheduled_end': l.scheduledEnd,
-          'scheduled_days': l.scheduledDays,
-          'intervals': l.intervalsJson,
-        },
       }).toList();
       api.syncLocks(lockDataList);
     }
@@ -338,8 +332,10 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     try {
       if (await api.isLoggedIn()) {
         final myChallenges = await api.getMyChallenges();
+        _activeChallengePackages.clear();
         for (final ch in myChallenges) {
           if (ch.status == 'active' && ch.myStatus != 'invited' && ch.myStatus != 'declined' && ch.myStatus != 'surrendered') {
+            _activeChallengePackages.add(ch.packageName);
             final endMillis = ch.endTime?.millisecondsSinceEpoch ?? DateTime.now().add(Duration(hours: ch.durationHours)).millisecondsSinceEpoch;
             final alreadyBlocked = rules.any((r) => r['packageName'] == ch.packageName);
             if (!alreadyBlocked && DateTime.now().millisecondsSinceEpoch < endMillis) {

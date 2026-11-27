@@ -308,6 +308,19 @@ class StorageService {
     await _statsBox.put('demo_mode_enabled', enabled);
   }
 
+  /// Opt-in cloud sync for active lock rules (default OFF for privacy).
+  bool isCloudRuleSyncEnabled() {
+    try {
+      return _statsBox.get('cloud_rule_sync_enabled', defaultValue: false) as bool;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setCloudRuleSyncEnabled(bool enabled) async {
+    await _statsBox.put('cloud_rule_sync_enabled', enabled);
+  }
+
   bool canDeleteLockNow() {
     // Demo mode always allows immediate cancellation so judges are never locked out
     if (isDemoMode()) return true;

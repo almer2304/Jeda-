@@ -23,6 +23,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isVpnEnabled = false;
   bool _isDemoMode = false;
+  bool _isCloudRuleSyncEnabled = false;
   int _aboutTapCount = 0;
   Future<Map<String, bool>>? _permissionsFuture;
 
@@ -33,6 +34,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final storage = ref.read(storageServiceProvider);
       setState(() {
         _isDemoMode = storage.isDemoMode();
+        _isCloudRuleSyncEnabled = storage.isCloudRuleSyncEnabled();
       });
       _refreshPermissions();
       ref.read(authStateProvider.notifier).checkCurrentUser();
@@ -226,6 +228,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               );
             },
+          ),
+
+          const SizedBox(height: 12),
+          JedaCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: SwitchListTile(
+              title: const Text('Sinkronkan aturan ke akun', style: JedaTypography.labelBold),
+              subtitle: const Text(
+                'Nonaktif default. Jika dinyalakan saat login, hanya package_name & status kunci aktif yang dikirim ke server untuk profil komunitas (tanpa nama aplikasi atau jadwal detail).',
+                style: JedaTypography.caption,
+              ),
+              value: _isCloudRuleSyncEnabled,
+              activeThumbColor: JedaColors.primary,
+              onChanged: (val) async {
+                final storage = ref.read(storageServiceProvider);
+                await storage.setCloudRuleSyncEnabled(val);
+                if (mounted) {
+                  setState(() => _isCloudRuleSyncEnabled = val);
+                }
+              },
+            ),
           ),
 
           const SizedBox(height: 24),
