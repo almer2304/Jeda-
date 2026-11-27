@@ -189,7 +189,7 @@ class AppMonitorService : Service() {
         scope.launch {
             while (isActive) {
                 try {
-                    OverlayPermissionGuard.tick(this@AppMonitorService)
+                    TamperingGuard.tick(this@AppMonitorService)
 
                     val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                     val screenOn = pm?.isInteractive ?: true
@@ -321,6 +321,7 @@ class AppMonitorService : Service() {
         if (::detectorSelector.isInitialized) {
             detectorSelector.stop()
         }
+        TamperingGuard.onUnexpectedServiceStop(this)
         scheduleRestartIfNeeded()
         super.onDestroy()
         scope.cancel()
