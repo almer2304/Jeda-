@@ -178,9 +178,46 @@ object BlockRulesManager {
                 blockedRules.add(array.getJSONObject(i))
             }
             lastLoadedJson = jsonString
+            isCacheInitialized = true
             checkAndResetDailyQuotas(null)
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    @Volatile
+    private var isCacheInitialized: Boolean = false
+
+    @Synchronized
+    fun hasCachedRules(): Boolean = blockedRules.isNotEmpty()
+
+    @Synchronized
+    fun getTrackedPackages(): Set<String> {
+        val packages = HashSet<String>()
+        for (rule in blockedRules) {
+            val pkg = rule.optString("packageName")
+            if (pkg.isNotEmpty()) packages.add(pkg)
+        }
+        return packages
+    }
+
+    @Synchronized
+    fun hasStrictLockActive(): Boolean {
+        for (rule in blockedRules) {
+            // Strict mode applies when a direct lock (detox penuh) is currently active
+            if (!rule.optBoolean("isQuota", false) && !rule.optBoolean("isScheduled", false)) {
+                if (checkRuleBlocked(rule)) return true
+            }
+        }
+        return false
+    }
+
+    @Synchronized
+    fun invalidateCache(context: Context? = null) {
+        isCacheInitialized = false
+        lastLoadedJson = null
+        if (context != null) {
+            loadRules(context)
         }
     }
 
@@ -202,10 +239,10 @@ object BlockRulesManager {
 
     @Synchronized
     fun isAppBlocked(packageName: String, context: Context? = null): Boolean {
-        if (context != null) {
+        if (context != null && !isCacheInitialized) {
             loadRules(context)
         } else {
-            checkAndResetDailyQuotas(null)
+            checkAndResetDailyQuotas(context)
         }
 
         for (rule in blockedRules) {

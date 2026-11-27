@@ -12,30 +12,51 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.mindfullock.app.detector.DetectorSelector
 import kotlinx.coroutines.*
 
+/**
+ * Core foreground service responsible for app-blocking enforcement, scheduled lock
+ * evaluation, daily quota tracking, and detector orchestration (UsageStats / Accessibility).
+ */
 class AppMonitorService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "mindfullock_service_v2"
+        private const val QUOTA_TICK_INTERVAL_MS = 1000L
+
         @Volatile
         var isServiceRunning: Boolean = false
             private set
     }
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private lateinit var detectorSelector: DetectorSelector
+
+    @Volatile
+    private var currentForegroundPackage: String = ""
+
+    @Volatile
+    private var lastOverlayTriggerTime: Long = 0L
 
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == "UPDATE_BLOCKED_LIST") {
-                val extras = intent.getStringExtra("blocked_packages")
-                if (extras != null) {
-                    BlockRulesManager.updateRules(extras)
-                    // Persist to both credential-encrypted and device-protected storage
-                    BlockRulesManager.saveBlockedRulesJson(this@AppMonitorService, extras)
-                    BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
+            when (intent?.action) {
+                "UPDATE_BLOCKED_LIST" -> {
+                    val extras = intent.getStringExtra("blocked_packages")
+                    if (extras != null) {
+                        BlockRulesManager.updateRules(extras)
+                        BlockRulesManager.saveBlockedRulesJson(this@AppMonitorService, extras)
+                        detectorSelector.refreshActiveDetector()
+                        JedaAccessibilityService.refreshScopedPackages()
+                        BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
+                    }
+                }
+                JedaAccessibilityService.ACTION_ACCESSIBILITY_STATE_CHANGED -> {
+                    detectorSelector.refreshActiveDetector()
                 }
             }
         }
@@ -47,7 +68,12 @@ class AppMonitorService : Service() {
             if (action == Intent.ACTION_SHUTDOWN || action == Intent.ACTION_REBOOT) {
                 return
             }
+            if (action == Intent.ACTION_SCREEN_OFF) {
+                currentForegroundPackage = ""
+                return
+            }
             BlockRulesManager.loadRules(this@AppMonitorService)
+            detectorSelector.refreshActiveDetector()
             BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
         }
     }
@@ -59,15 +85,19 @@ class AppMonitorService : Service() {
         startForegroundServiceWithNotification()
 
         BlockRulesManager.loadRules(this)
+        detectorSelector = DetectorSelector(this)
         BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
 
-        LocalBroadcastManager.getInstance(this).registerReceiver(
-            updateReceiver,
-            IntentFilter("UPDATE_BLOCKED_LIST")
-        )
+        val localFilter = IntentFilter().apply {
+            addAction("UPDATE_BLOCKED_LIST")
+            addAction(JedaAccessibilityService.ACTION_ACCESSIBILITY_STATE_CHANGED)
+        }
+        LocalBroadcastManager.getInstance(this).registerReceiver(updateReceiver, localFilter)
+
         try {
             val screenFilter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -83,85 +113,88 @@ class AppMonitorService : Service() {
             e.printStackTrace()
         }
 
-        // Start background app monitor loop and watchdog
-        startMonitoringLoop()
+        detectorSelector.start { pkg ->
+            handleForegroundPackage(pkg)
+        }
+        startQuotaAndPermissionLoop()
         startWatchdog()
     }
 
-    private fun startMonitoringLoop() {
-        val overlayManager = OverlayManager.getInstance(this)
-        var quotaTrackingApp = ""
-        var quotaAccumulatedMs = 0L
-        var lastCheckTime = System.currentTimeMillis()
+    private fun handleForegroundPackage(foregroundApp: String) {
+        if (foregroundApp.isEmpty() || foregroundApp == packageName || LauncherHelper.isSystemUi(foregroundApp)) {
+            return
+        }
 
+        val overlayManager = OverlayManager.getInstance(this)
+        val now = System.currentTimeMillis()
+
+        if (LauncherHelper.isLauncher(this, foregroundApp)) {
+            currentForegroundPackage = ""
+            val homeClickedRecently = overlayManager.lastHomeClickTime >= overlayManager.lastOverlayShownTime
+            if (overlayManager.isShowing() && (homeClickedRecently || now - overlayManager.lastOverlayShownTime > 1500L)) {
+                overlayManager.hideOverlay()
+            }
+            return
+        }
+
+        currentForegroundPackage = foregroundApp
+
+        // Evaluate cached rules (direct, scheduled, and quota)
+        val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this)
+        if (isBlocked) {
+            val alreadyShowingForPkg = overlayManager.isShowing() && overlayManager.lastBlockedPackageName == foregroundApp
+            val debounced = (now - lastOverlayTriggerTime) < 300L && overlayManager.lastBlockedPackageName == foregroundApp
+            if (!alreadyShowingForPkg && !debounced && !overlayManager.isExitingBlockedApp(foregroundApp)) {
+                lastOverlayTriggerTime = now
+                overlayManager.showOverlay(foregroundApp)
+                sendUserToHome()
+
+                val intent = Intent("APP_BLOCKED_EVENT")
+                intent.putExtra("package_name", foregroundApp)
+                LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
+            }
+        } else if (overlayManager.isShowing() && !BlockRulesManager.isAppBlocked(overlayManager.lastBlockedPackageName, this)) {
+            overlayManager.hideOverlay()
+        }
+    }
+
+    private fun sendUserToHome() {
+        try {
+            if (!JedaAccessibilityService.sendUserToHome()) {
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                startActivity(homeIntent)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun startQuotaAndPermissionLoop() {
         scope.launch {
             while (isActive) {
                 try {
                     OverlayPermissionGuard.tick(this@AppMonitorService)
 
-                    val now = System.currentTimeMillis()
-                    val deltaMs = (now - lastCheckTime).coerceAtLeast(0L)
-                    lastCheckTime = now
+                    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    val screenOn = pm?.isInteractive ?: true
+                    val activePkg = currentForegroundPackage
 
-                    val foregroundApp = UsageStatsHelper.getForegroundApp(this@AppMonitorService)
-
-                    if (foregroundApp != null && foregroundApp != this@AppMonitorService.packageName && !LauncherHelper.isSystemUi(foregroundApp)) {
-                        if (LauncherHelper.isLauncher(this@AppMonitorService, foregroundApp)) {
-                            // User is on home screen launcher: apply grace period so cold-starting blocked apps don't flicker
-                            val homeClickedRecently = overlayManager.lastHomeClickTime >= overlayManager.lastOverlayShownTime
-                            if (overlayManager.isShowing() && (homeClickedRecently || now - overlayManager.lastOverlayShownTime > 1500L)) {
-                                withContext(Dispatchers.Main) {
-                                    overlayManager.hideOverlay()
-                                }
-                            }
-                            if (quotaTrackingApp.isNotEmpty() && quotaAccumulatedMs >= 1000L) {
-                                val seconds = (quotaAccumulatedMs / 1000L).toInt()
-                                BlockRulesManager.incrementQuotaUsage(quotaTrackingApp, seconds, this@AppMonitorService)
-                            }
-                            quotaTrackingApp = ""
-                            quotaAccumulatedMs = 0L
-                        } else {
-                            // 1. Quota usage tracking (Accumulate and flush every second)
-                            if (foregroundApp == quotaTrackingApp) {
-                                quotaAccumulatedMs += deltaMs
-                                if (quotaAccumulatedMs >= 1000L) {
-                                    val seconds = (quotaAccumulatedMs / 1000L).toInt()
-                                    BlockRulesManager.incrementQuotaUsage(foregroundApp, seconds, this@AppMonitorService)
-                                    quotaAccumulatedMs %= 1000L
-                                }
-                            } else {
-                                if (quotaTrackingApp.isNotEmpty() && quotaAccumulatedMs >= 1000L) {
-                                    val seconds = (quotaAccumulatedMs / 1000L).toInt()
-                                    BlockRulesManager.incrementQuotaUsage(quotaTrackingApp, seconds, this@AppMonitorService)
-                                }
-                                quotaTrackingApp = foregroundApp
-                                quotaAccumulatedMs = 0L
-                            }
-
-                            // 2. Blocking logic (Evaluates direct, scheduled, and quota rules on each tick)
-                            val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this@AppMonitorService)
-                            if (isBlocked) {
-                                if (!overlayManager.isShowing() && !overlayManager.isExitingBlockedApp(foregroundApp)) {
-                                    withContext(Dispatchers.Main) {
-                                        overlayManager.showOverlay(foregroundApp)
-                                    }
-                                    val intent = Intent("APP_BLOCKED_EVENT")
-                                    intent.putExtra("package_name", foregroundApp)
-                                    LocalBroadcastManager.getInstance(this@AppMonitorService).sendBroadcast(intent)
-                                }
-                            } else {
-                                if (overlayManager.isShowing() && !BlockRulesManager.isAppBlocked(overlayManager.lastBlockedPackageName, this@AppMonitorService)) {
-                                    withContext(Dispatchers.Main) {
-                                        overlayManager.hideOverlay()
-                                    }
-                                }
+                    if (screenOn && activePkg.isNotEmpty() && !LauncherHelper.isLauncher(this@AppMonitorService, activePkg)) {
+                        if (!BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)) {
+                            BlockRulesManager.incrementQuotaUsage(activePkg, 1, this@AppMonitorService)
+                            // Re-check immediately in case this tick exhausted the daily quota
+                            if (BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)) {
+                                handleForegroundPackage(activePkg)
                             }
                         }
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-                delay(300) // Poll every 300ms for snappy detection
+                delay(QUOTA_TICK_INTERVAL_MS)
             }
         }
     }
@@ -179,7 +212,7 @@ class AppMonitorService : Service() {
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-                delay(60000) // Check every 60 seconds (Save battery)
+                delay(60_000L)
             }
         }
     }
@@ -195,6 +228,10 @@ class AppMonitorService : Service() {
         } ?: run {
             BlockRulesManager.loadRules(this)
         }
+        if (::detectorSelector.isInitialized) {
+            detectorSelector.refreshActiveDetector()
+        }
+        JedaAccessibilityService.refreshScopedPackages()
         BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
         return START_STICKY
     }
@@ -268,6 +305,9 @@ class AppMonitorService : Service() {
 
     override fun onDestroy() {
         isServiceRunning = false
+        if (::detectorSelector.isInitialized) {
+            detectorSelector.stop()
+        }
         scheduleRestartIfNeeded()
         super.onDestroy()
         scope.cancel()
