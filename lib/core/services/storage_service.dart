@@ -179,11 +179,14 @@ class StorageService {
           });
         }
       } else {
+        final effectiveEndMillis = isDemoMode()
+            ? entry.startTime.add(const Duration(minutes: 2)).millisecondsSinceEpoch
+            : entry.endTime.millisecondsSinceEpoch;
         rules.add({
           "packageName": entry.packageName,
           "groupName": entry.appName,
           "isScheduled": false,
-          "endTimeMillis": entry.endTime.millisecondsSinceEpoch,
+          "endTimeMillis": effectiveEndMillis,
           if (entry.focusGoal != null && entry.focusGoal!.isNotEmpty) "focusGoal": entry.focusGoal!,
           if (entry.description != null && entry.description!.isNotEmpty) "description": entry.description!,
         });
@@ -293,7 +296,21 @@ class StorageService {
     }
   }
 
+  bool isDemoMode() {
+    try {
+      return _statsBox.get('demo_mode_enabled', defaultValue: false) as bool;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setDemoMode(bool enabled) async {
+    await _statsBox.put('demo_mode_enabled', enabled);
+  }
+
   bool canDeleteLockNow() {
+    // Demo mode always allows immediate cancellation so judges are never locked out
+    if (isDemoMode()) return true;
     final lastDeletion = getLastDeletionTime();
     if (lastDeletion == null) return true;
     return DateTime.now().difference(lastDeletion) >= deletionCooldownDuration;

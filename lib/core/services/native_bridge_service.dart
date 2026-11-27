@@ -125,6 +125,14 @@ class NativeBridgeService {
     }
   }
 
+  Future<void> setDemoMode(bool enabled) async {
+    try {
+      await _channel.invokeMethod('setDemoMode', {'enabled': enabled});
+    } on PlatformException catch (e) {
+      debugPrint("Failed to set demo mode: '${e.message}'.");
+    }
+  }
+
   Future<List<Map<String, dynamic>>> getInstalledApps() async {
     try {
       final List<dynamic>? appsList = await _channel.invokeMethod<List<dynamic>>('getInstalledApps');

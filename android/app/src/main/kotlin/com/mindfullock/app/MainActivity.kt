@@ -442,6 +442,11 @@ class MainActivity : FlutterActivity() {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         result.success(null)
                     }
+                    "setDemoMode" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        BlockRulesManager.saveDemoModeEnabled(this, enabled)
+                        result.success(null)
+                    }
                     "removeDeviceAdmin" -> {
                         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
                         val compName = ComponentName(this, JedaDeviceAdminReceiver::class.java)

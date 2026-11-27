@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/services/native_bridge_service.dart';
+import '../../core/services/storage_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
@@ -20,12 +21,18 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isVpnEnabled = false;
+  bool _isDemoMode = false;
+  int _aboutTapCount = 0;
   Future<Map<String, bool>>? _permissionsFuture;
 
   @override
   void initState() {
     super.initState();
     Future.microtask(() {
+      final storage = ref.read(storageServiceProvider);
+      setState(() {
+        _isDemoMode = storage.isDemoMode();
+      });
       _refreshPermissions();
       ref.read(authStateProvider.notifier).checkCurrentUser();
     });
@@ -326,17 +333,68 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
           const SizedBox(height: 24),
           _buildSectionHeader('Tentang Aplikasi'),
-          const JedaCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Jeda v1.0.0', style: JedaTypography.labelBold),
-                SizedBox(height: 6),
-                Text(
-                  'Pemrosesan pembatasan berjalan 100% lokal pada perangkat. Jeda menghormati privasi penuh Anda tanpa pelacak latar belakang.',
+          if (_isDemoMode) ...[
+            JedaCard(
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mode Demo (Evaluasi Juri)', style: JedaTypography.labelBold),
+                subtitle: const Text(
+                  'Durasi kunci langsung dipersingkat menjadi 2 menit, Device Admin & strict mode dinonaktifkan, dan semua kunci bisa langsung dibatalkan kapan saja.',
                   style: JedaTypography.caption,
                 ),
-              ],
+                value: _isDemoMode,
+                activeThumbColor: JedaColors.primary,
+                onChanged: (val) async {
+                  final storage = ref.read(storageServiceProvider);
+                  await storage.setDemoMode(val);
+                  await ref.read(nativeBridgeServiceProvider).setDemoMode(val);
+                  if (mounted) {
+                    setState(() => _isDemoMode = val);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          GestureDetector(
+            onTap: () async {
+              _aboutTapCount++;
+              if (_aboutTapCount >= 5) {
+                _aboutTapCount = 0;
+                final nextVal = !_isDemoMode;
+                final storage = ref.read(storageServiceProvider);
+                await storage.setDemoMode(nextVal);
+                await ref.read(nativeBridgeServiceProvider).setDemoMode(nextVal);
+                if (nextVal) {
+                  await ref.read(nativeBridgeServiceProvider).removeDeviceAdmin();
+                }
+                if (mounted) {
+                  setState(() => _isDemoMode = nextVal);
+                  _refreshPermissions();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        nextVal
+                            ? 'Mode Demo aktif: kunci 2 menit, tanpa Device Admin, selalu bisa dibatalkan.'
+                            : 'Mode Demo dinonaktifkan.',
+                      ),
+                    ),
+                  );
+                }
+              }
+            },
+            child: const JedaCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Jeda v1.0.0', style: JedaTypography.labelBold),
+                  SizedBox(height: 6),
+                  Text(
+                    'Pemrosesan pembatasan berjalan 100% lokal pada perangkat. Jeda menghormati privasi penuh Anda tanpa pelacak latar belakang.',
+                    style: JedaTypography.caption,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 32),
@@ -371,11 +429,76 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             )
           : TextButton(
               onPressed: () async {
+                if (type == 'deviceAdmin') {
+                  if (_isDemoMode) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Mode Bodyguard dinonaktifkan selama Mode Demo aktif.'),
+                      ),
+                    );
+                    return;
+                  }
+                  final confirm = await _showOptInPermissionDialog(
+                    title: 'Aktifkan Mode Bodyguard?',
+                    why: 'Mencegah uninstall impulsif saat sesi fokus sedang berjalan.',
+                    whatWeDo: 'Menggunakan kebijakan minimal Device Admin hanya untuk menahan pencopotan mendadak.',
+                    whatWeDont: 'Tidak pernah mengunci layar HP, menghapus data, atau mengubah sandi perangkat.',
+                  );
+                  if (confirm != true) return;
+                } else if (type == 'accessibility') {
+                  final confirm = await _showOptInPermissionDialog(
+                    title: 'Aktifkan Mode Presisi (Opsional)?',
+                    why: 'Mempercepat deteksi pembukaan aplikasi terkunci dibanding metode default.',
+                    whatWeDo: 'Hanya menerima event perpindahan nama paket untuk aplikasi yang kamu kunci.',
+                    whatWeDont: 'Tidak membaca isi layar, teks, chat, atau sandi (canRetrieveWindowContent = false).',
+                  );
+                  if (confirm != true) return;
+                }
                 await ref.read(nativeBridgeServiceProvider).openSettingsFor(type);
                 Future.delayed(const Duration(seconds: 1), _refreshPermissions);
               },
               child: const Text('Aktifkan', style: TextStyle(color: JedaColors.warning, fontWeight: FontWeight.w600)),
             ),
+    );
+  }
+
+  Future<bool?> _showOptInPermissionDialog({
+    required String title,
+    required String why,
+    required String whatWeDo,
+    required String whatWeDont,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: const RoundedRectangleBorder(borderRadius: JedaRadii.borderR16),
+        title: Text(title, style: JedaTypography.heading3),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Kenapa dibutuhkan:\n$why', style: JedaTypography.body),
+            const SizedBox(height: 10),
+            Text('Yang Jeda lakukan:\n$whatWeDo', style: JedaTypography.body),
+            const SizedBox(height: 10),
+            Text('Yang Jeda TIDAK lakukan:\n$whatWeDont', style: JedaTypography.body),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Nanti Saja'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: JedaColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Lanjutkan'),
+          ),
+        ],
+      ),
     );
   }
 }
