@@ -51,7 +51,7 @@ class AppMonitorService : Service() {
                         BlockRulesManager.updateRules(extras)
                         BlockRulesManager.saveBlockedRulesJson(this@AppMonitorService, extras)
                         detectorSelector.refreshActiveDetector()
-                        JedaAccessibilityService.refreshScopedPackages()
+                        refreshAccessibilityScope()
                         BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
                     }
                 }
@@ -139,8 +139,9 @@ class AppMonitorService : Service() {
 
         currentForegroundPackage = foregroundApp
 
-        // Evaluate cached rules (direct, scheduled, and quota)
-        val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this)
+        // Evaluate cached rules (direct, scheduled, quota) + dynamic strict mode guard
+        val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this) ||
+            StrictModeGuard.shouldBlockSystemPackage(this, foregroundApp)
         if (isBlocked) {
             val alreadyShowingForPkg = overlayManager.isShowing() && overlayManager.lastBlockedPackageName == foregroundApp
             val debounced = (now - lastOverlayTriggerTime) < 300L && overlayManager.lastBlockedPackageName == foregroundApp
@@ -153,9 +154,21 @@ class AppMonitorService : Service() {
                 intent.putExtra("package_name", foregroundApp)
                 LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
             }
-        } else if (overlayManager.isShowing() && !BlockRulesManager.isAppBlocked(overlayManager.lastBlockedPackageName, this)) {
+        } else if (overlayManager.isShowing() &&
+            !BlockRulesManager.isAppBlocked(overlayManager.lastBlockedPackageName, this) &&
+            !StrictModeGuard.shouldBlockSystemPackage(this, overlayManager.lastBlockedPackageName)
+        ) {
             overlayManager.hideOverlay()
         }
+    }
+
+    private fun refreshAccessibilityScope() {
+        val extras = if (StrictModeGuard.isStrictModeActive(this)) {
+            StrictModeGuard.getProtectedSystemPackages(this)
+        } else {
+            emptySet()
+        }
+        JedaAccessibilityService.refreshScopedPackages(extras)
     }
 
     private fun sendUserToHome() {
@@ -231,7 +244,7 @@ class AppMonitorService : Service() {
         if (::detectorSelector.isInitialized) {
             detectorSelector.refreshActiveDetector()
         }
-        JedaAccessibilityService.refreshScopedPackages()
+        refreshAccessibilityScope()
         BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
         return START_STICKY
     }

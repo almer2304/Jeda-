@@ -14,6 +14,7 @@ object BlockRulesManager {
     private const val PREFS_NAME = "JedaNativePrefs"
     private const val KEY_BLOCKED_RULES = "blocked_rules_json"
     private const val KEY_DNS_ENABLED = "dns_filter_enabled"
+    private const val KEY_DEMO_MODE = "demo_mode_enabled"
 
     private val blockedRules = mutableListOf<JSONObject>()
     @Volatile
@@ -114,6 +115,23 @@ object BlockRulesManager {
         val dpPrefs = getDeviceProtectedPrefs(context)
         val ceVal = try { cePrefs?.getBoolean(KEY_DNS_ENABLED, false) } catch (_: Exception) { null }
         val dpVal = try { dpPrefs?.getBoolean(KEY_DNS_ENABLED, false) } catch (_: Exception) { null }
+        return (ceVal == true) || (dpVal == true)
+    }
+
+    fun saveDemoModeEnabled(context: Context, enabled: Boolean) {
+        try {
+            getCredentialPrefsOrNull(context)?.edit()?.putBoolean(KEY_DEMO_MODE, enabled)?.commit()
+        } catch (_: Exception) {}
+        try {
+            getDeviceProtectedPrefs(context)?.edit()?.putBoolean(KEY_DEMO_MODE, enabled)?.commit()
+        } catch (_: Exception) {}
+    }
+
+    fun isDemoModeEnabled(context: Context): Boolean {
+        val cePrefs = getCredentialPrefsOrNull(context)
+        val dpPrefs = getDeviceProtectedPrefs(context)
+        val ceVal = try { cePrefs?.getBoolean(KEY_DEMO_MODE, false) } catch (_: Exception) { null }
+        val dpVal = try { dpPrefs?.getBoolean(KEY_DEMO_MODE, false) } catch (_: Exception) { null }
         return (ceVal == true) || (dpVal == true)
     }
 

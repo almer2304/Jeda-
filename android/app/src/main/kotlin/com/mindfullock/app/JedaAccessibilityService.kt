@@ -66,7 +66,12 @@ class JedaAccessibilityService : AccessibilityService() {
         isServiceRunning = true
         activeService = this
         BlockRulesManager.loadRules(this)
-        refreshScopedPackages()
+        val extras = if (StrictModeGuard.isStrictModeActive(this)) {
+            StrictModeGuard.getProtectedSystemPackages(this)
+        } else {
+            emptySet()
+        }
+        refreshScopedPackages(extras)
         notifyStateChanged()
     }
 
