@@ -119,8 +119,16 @@ class MainActivity : FlutterActivity() {
         filter.addAction("USE_EMERGENCY_TICKET")
         filter.addAction("QUOTA_USAGE_TICK")
         LocalBroadcastManager.getInstance(this).registerReceiver(blockEventReceiver, filter)
-        // Also register globally for the device admin broadcast
-        registerReceiver(blockEventReceiver, IntentFilter("JEDA_ADMIN_DISABLE_REQUESTED"))
+        // Also register globally for the device admin broadcast with Android 14+ compatibility
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(blockEventReceiver, IntentFilter("JEDA_ADMIN_DISABLE_REQUESTED"), Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(blockEventReceiver, IntentFilter("JEDA_ADMIN_DISABLE_REQUESTED"))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
 
         // Pre-load rules and ensure AppMonitorService runs if rules are present
         BlockRulesManager.loadRules(this)
@@ -236,6 +244,18 @@ class MainActivity : FlutterActivity() {
                         val stats = UsageStatsHelper.getAppUsageComparison(this, packageName, lockStartTime)
                         result.success(stats)
                     }
+                    "openAppDetailsSettings" -> {
+                        try {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = android.net.Uri.fromParts("package", packageName, null)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                        result.success(null)
+                    }
                     "openUsageSettings" -> {
                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                         result.success(null)
@@ -278,19 +298,34 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "getInstalledApps" -> {
+                        // Query only launchable apps via <queries> (no QUERY_ALL_PACKAGES needed on Android 11+)
                         val pm = packageManager
-                        val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                        val appList = mutableListOf<Map<String, String>>()
-                        for (app in apps) {
-                            // Filter out system apps
-                            if ((app.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && (app.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
-                                val appMap = mapOf(
-                                    "name" to app.loadLabel(pm).toString(),
-                                    "packageName" to app.packageName
-                                )
-                                appList.add(appMap)
-                            }
+                        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_LAUNCHER)
                         }
+                        val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pm.queryIntentActivities(
+                                launcherIntent,
+                                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+                        }
+                        val seenPackages = HashSet<String>()
+                        val appList = mutableListOf<Map<String, String>>()
+                        for (info in resolveInfos) {
+                            val pkg = info.activityInfo?.packageName ?: continue
+                            if (pkg == packageName || !seenPackages.add(pkg)) continue
+                            val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+                            appList.add(
+                                mapOf(
+                                    "name" to label,
+                                    "packageName" to pkg
+                                )
+                            )
+                        }
+                        appList.sortBy { it["name"]?.lowercase() }
                         result.success(appList)
                     }
                     "getAppIcon" -> {
