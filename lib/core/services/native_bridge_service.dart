@@ -59,6 +59,7 @@ class NativeBridgeService {
     try {
       final usage = await _channel.invokeMethod<bool>('checkUsagePermission') ?? false;
       final overlay = await _channel.invokeMethod<bool>('checkOverlayPermission') ?? false;
+      final notification = await _channel.invokeMethod<bool>('checkNotificationPermission') ?? false;
       final battery = await _channel.invokeMethod<bool>('checkBatteryOptimization') ?? false;
       final deviceAdmin = await _channel.invokeMethod<bool>('checkDeviceAdminPermission') ?? false;
       final accessibility = await _channel.invokeMethod<bool>('checkAccessibilityPermission') ?? false;
@@ -66,6 +67,7 @@ class NativeBridgeService {
       return {
         'usage': usage,
         'overlay': overlay,
+        'notification': notification,
         'battery': battery,
         'deviceAdmin': deviceAdmin,
         'accessibility': accessibility,
@@ -73,7 +75,15 @@ class NativeBridgeService {
       };
     } on PlatformException catch (e) {
       debugPrint("Failed to check permissions: '${e.message}'.");
-      return {'usage': false, 'overlay': false, 'battery': false, 'deviceAdmin': false, 'accessibility': false, 'vpn': false};
+      return {
+        'usage': false,
+        'overlay': false,
+        'notification': false,
+        'battery': false,
+        'deviceAdmin': false,
+        'accessibility': false,
+        'vpn': false,
+      };
     }
   }
 
@@ -86,6 +96,9 @@ class NativeBridgeService {
         case 'overlay':
           await _channel.invokeMethod('openOverlaySettings');
           break;
+        case 'notification':
+          await _channel.invokeMethod('openNotificationSettings');
+          break;
         case 'battery':
           await _channel.invokeMethod('openBatterySettings');
           break;
@@ -94,6 +107,9 @@ class NativeBridgeService {
           break;
         case 'accessibility':
           await _channel.invokeMethod('requestAccessibilityPermission');
+          break;
+        case 'appDetails':
+          await _channel.invokeMethod('openAppDetailsSettings');
           break;
       }
     } on PlatformException catch (e) {

@@ -14,6 +14,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.provider.Settings.Secure
 import android.text.TextUtils
+import androidx.core.app.NotificationManagerCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -264,7 +265,38 @@ class MainActivity : FlutterActivity() {
                     }
                     "openOverlaySettings" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                            try {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:$packageName")
+                                )
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                            }
+                        }
+                        result.success(null)
+                    }
+                    "checkNotificationPermission" -> {
+                        result.success(NotificationManagerCompat.from(this).areNotificationsEnabled())
+                    }
+                    "openNotificationSettings" -> {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1005)
+                        } else {
+                            try {
+                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                }
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = android.net.Uri.fromParts("package", packageName, null)
+                                }
+                                startActivity(intent)
+                            }
                         }
                         result.success(null)
                     }

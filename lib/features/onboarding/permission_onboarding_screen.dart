@@ -5,53 +5,80 @@ import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../auth/login_screen.dart';
 
-
+/// Tiered permission onboarding wizard (Level 1 Required, Level 2 Stability Optional,
+/// Level 3 Opt-in per Feature). Automatically refreshes status on app resume.
 class PermissionOnboardingScreen extends ConsumerStatefulWidget {
   const PermissionOnboardingScreen({super.key});
 
   @override
-  ConsumerState<PermissionOnboardingScreen> createState() => _PermissionOnboardingScreenState();
+  ConsumerState<PermissionOnboardingScreen> createState() =>
+      _PermissionOnboardingScreenState();
 }
 
-class _PermissionOnboardingScreenState extends ConsumerState<PermissionOnboardingScreen> {
-  int _currentStep = 0;
+class _PermissionOnboardingScreenState
+    extends ConsumerState<PermissionOnboardingScreen>
+    with WidgetsBindingObserver {
+  Map<String, bool> _permissions = {
+    'usage': false,
+    'overlay': false,
+    'notification': false,
+    'battery': false,
+  };
   Timer? _pollingTimer;
+  bool _isChecking = false;
+
+  bool get _isLevel1Complete =>
+      (_permissions['usage'] ?? false) &&
+      (_permissions['overlay'] ?? false) &&
+      (_permissions['notification'] ?? false);
+
+  int get _level1GrantedCount =>
+      ((_permissions['usage'] ?? false) ? 1 : 0) +
+      ((_permissions['overlay'] ?? false) ? 1 : 0) +
+      ((_permissions['notification'] ?? false) ? 1 : 0);
 
   @override
   void initState() {
     super.initState();
-    _startPolling();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshPermissions();
+    _pollingTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _refreshPermissions(),
+    );
   }
 
-  void _startPolling() {
-    _pollingTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
-      final nativeBridge = ref.read(nativeBridgeServiceProvider);
-      final permissions = await nativeBridge.checkAllPermissions();
-      
-      if (!mounted) return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshPermissions();
+    }
+  }
 
-      if (_currentStep == 0 && (permissions['usage'] ?? false)) {
-        setState(() => _currentStep = 1);
-      } else if (_currentStep == 1 && (permissions['overlay'] ?? false)) {
-        setState(() => _currentStep = 2);
-      } else if (_currentStep == 2 && (permissions['battery'] ?? false)) {
-        setState(() => _currentStep = 3);
-      } else if (_currentStep == 3 && (permissions['deviceAdmin'] ?? false)) {
-        setState(() => _currentStep = 4);
-      } else if (_currentStep == 4 && (permissions['accessibility'] ?? false)) {
-        _finishOnboarding();
+  Future<void> _refreshPermissions() async {
+    if (_isChecking || !mounted) return;
+    _isChecking = true;
+    try {
+      final perms =
+          await ref.read(nativeBridgeServiceProvider).checkAllPermissions();
+      if (mounted) {
+        setState(() {
+          _permissions = perms;
+        });
       }
-    });
+    } finally {
+      _isChecking = false;
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollingTimer?.cancel();
     super.dispose();
   }
 
-  void _finishOnboarding() async {
-
+  Future<void> _finishOnboarding() async {
     _pollingTimer?.cancel();
     final storage = ref.read(storageServiceProvider);
     await storage.setOnboardingDone(true);
@@ -61,56 +88,69 @@ class _PermissionOnboardingScreenState extends ConsumerState<PermissionOnboardin
     );
   }
 
-
   @override
   Widget build(BuildContext context) {
-    const totalSteps = 5;
     return Scaffold(
       backgroundColor: const Color(0xFFF5F0E8),
       body: SafeArea(
         child: Column(
           children: [
-            // Top Step Progress Indicator
+            // Header & Level 1 Progress
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Aktivasi Perlindungan',
+                      const Text(
+                        'Persiapan Izin Jeda',
                         style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey[700],
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2D2D2D),
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF87A878).withValues(alpha: 0.15),
+                          color: _isLevel1Complete
+                              ? const Color(0xFF87A878).withValues(alpha: 0.2)
+                              : Colors.orange.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          'Langkah ${_currentStep + 1} dari $totalSteps',
-                          style: const TextStyle(
+                          'Wajib: $_level1GrantedCount / 3',
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF5A7D4C),
+                            color: _isLevel1Complete
+                                ? const Color(0xFF4A6B3D)
+                                : Colors.orange[800],
                           ),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Cukup aktifkan 3 izin inti (Level 1) untuk mulai mengunci aplikasi. Izin lanjutan bersifat opsional.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey[700],
+                      height: 1.4,
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: LinearProgressIndicator(
-                      value: (_currentStep + 1) / totalSteps,
+                      value: _level1GrantedCount / 3.0,
                       backgroundColor: Colors.grey[300],
-                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF87A878)),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                          Color(0xFF87A878)),
                       minHeight: 6,
                     ),
                   ),
@@ -118,50 +158,148 @@ class _PermissionOnboardingScreenState extends ConsumerState<PermissionOnboardin
               ),
             ),
 
-            // Step Content
+            // Scrollable Tiered List
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                child: IndexedStack(
-                  index: _currentStep,
-                  children: [
-                    _buildStep(
-                      emoji: '📊',
-                      title: 'Izinkan Pemantauan App',
-                      description: 'Agar Jeda tahu kapan kamu membuka app yang ingin dikunci, kami perlu akses statistik penggunaan. Data ini diproses lokal di HP-mu.',
-                      permissionBadge: 'Izin Akses Penggunaan',
-                      onAllow: () => ref.read(nativeBridgeServiceProvider).openSettingsFor('usage'),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                children: [
+                  _buildLevelHeader(
+                    badge: 'LEVEL 1 • WAJIB',
+                    title: 'Izin Inti Penguncian',
+                    badgeColor: const Color(0xFF4A6B3D),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildPermissionCard(
+                    icon: Icons.bar_chart_rounded,
+                    title: 'Akses Penggunaan',
+                    isGranted: _permissions['usage'] ?? false,
+                    why: 'Mengetahui aplikasi mana yang sedang dibuka dan berapa lama.',
+                    whatWeDo: 'Memproses deteksi dan kuota harian secara lokal di HP-mu.',
+                    whatWeDont: 'Tidak mengirim riwayat pemakaian atau daftar semua aplikasimu ke server.',
+                    hint: 'Cari "Jeda" pada daftar, lalu aktifkan sakelar Akses Penggunaan.',
+                    onAction: () => ref
+                        .read(nativeBridgeServiceProvider)
+                        .openSettingsFor('usage'),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildPermissionCard(
+                    icon: Icons.layers_outlined,
+                    title: 'Tampil di Atas Aplikasi Lain',
+                    isGranted: _permissions['overlay'] ?? false,
+                    why: 'Memunculkan layar jeda bernapas di atas aplikasi terkunci.',
+                    whatWeDo: 'Menampilkan layar jeda saat aplikasi yang kamu pilih dibuka.',
+                    whatWeDont: 'Tidak membaca isi layar, teks, atau sandi aplikasi lain.',
+                    hint: 'Aktifkan sakelar "Izinkan tampilan di atas aplikasi lain" untuk Jeda.',
+                    onAction: () => ref
+                        .read(nativeBridgeServiceProvider)
+                        .openSettingsFor('overlay'),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildPermissionCard(
+                    icon: Icons.notifications_active_outlined,
+                    title: 'Notifikasi',
+                    isGranted: _permissions['notification'] ?? false,
+                    why: 'Menjaga layanan pemantau tetap berjalan dan memberi peringatan jika izin dicabut.',
+                    whatWeDo: 'Menampilkan notifikasi status fokus lokal yang senyap.',
+                    whatWeDont: 'Tidak mengirim iklan atau notifikasi promosi.',
+                    onAction: () => ref
+                        .read(nativeBridgeServiceProvider)
+                        .openSettingsFor('notification'),
+                  ),
+
+                  const SizedBox(height: 22),
+                  _buildLevelHeader(
+                    badge: 'LEVEL 2 • DISARANKAN (BOLEH DILEWATI)',
+                    title: 'Stabilitas Latar Belakang',
+                    badgeColor: const Color(0xFF8C6D1F),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildPermissionCard(
+                    icon: Icons.battery_charging_full_rounded,
+                    title: 'Pengecualian Baterai',
+                    isGranted: _permissions['battery'] ?? false,
+                    isOptional: true,
+                    why: 'Mencegah sistem Android mematikan pemantau Jeda secara otomatis di latar belakang.',
+                    whatWeDo: 'Menjalankan pemantauan hemat daya hanya saat layar menyala.',
+                    whatWeDont: 'Tidak menahan wake lock terus-menerus saat layar mati.',
+                    onAction: () => ref
+                        .read(nativeBridgeServiceProvider)
+                        .openSettingsFor('battery'),
+                  ),
+
+                  const SizedBox(height: 22),
+                  _buildLevelHeader(
+                    badge: 'LEVEL 3 • OPSIONAL PER FITUR',
+                    title: 'Izin Lanjutan (Diminta Saat Dibutuhkan)',
+                    badgeColor: Colors.grey[700]!,
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.grey[300]!),
                     ),
-                    _buildStep(
-                      emoji: '🛡️',
-                      title: 'Izinkan Tampilan Pengingat',
-                      description: 'Saat kamu membuka app yang dikunci, Jeda akan menampilkan overlay layar jeda untuk membantumu bernapas dan membatalkan kebiasaan refleks.',
-                      permissionBadge: 'Tampil di Atas App Lain',
-                      onAllow: () => ref.read(nativeBridgeServiceProvider).openSettingsFor('overlay'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Aplikasi tetap berfungsi penuh tanpa izin di bawah ini. Kamu dapat mengaktifkannya nanti sesuai kebutuhan di Pengaturan:',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Colors.grey[800],
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _buildOptInBullet('Mode Bodyguard (Device Admin)',
+                            'Mencegah uninstall impulsif saat sesi fokus ketat.'),
+                        const SizedBox(height: 6),
+                        _buildOptInBullet('Mode Presisi (Accessibility)',
+                            'Deteksi lebih cepat tanpa membaca isi layar/teks.'),
+                        const SizedBox(height: 6),
+                        _buildOptInBullet('Blokir Situs (VPN Lokal)',
+                            'Filter DNS lokal untuk memblokir domain berisiko.'),
+                      ],
                     ),
-                    _buildStep(
-                      emoji: '🔋',
-                      title: 'Jaga Jeda Tetap Aktif',
-                      description: 'Sistem Android dapat mematikan background app secara agresif. Pengecualian baterai memastikan perlindungan tidak mati mendadak.',
-                      permissionBadge: 'Optimasi Baterai',
-                      onAllow: () => ref.read(nativeBridgeServiceProvider).openSettingsFor('battery'),
-                      onSkip: () => setState(() => _currentStep = 3),
+                  ),
+                ],
+              ),
+            ),
+
+            // Bottom Continue Bar
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F0E8),
+                border: Border(
+                  top: BorderSide(color: Colors.grey[300]!),
+                ),
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: _isLevel1Complete ? _finishOnboarding : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF4A6B3D),
+                    disabledBackgroundColor: Colors.grey[350],
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    _buildStep(
-                      emoji: '🔒',
-                      title: 'Mode Bodyguard (Wajib)',
-                      description: 'Mencegah Jeda dihapus saat dorongan kecanduan muncul. Jika kamu memaksa menonaktifkannya di pengaturan HP, kamu akan langsung terlempar keluar! Satu-satunya cara adalah uninstall melalui menu Pengaturan Jeda.',
-                      permissionBadge: 'Device Admin Policy',
-                      onAllow: () => ref.read(nativeBridgeServiceProvider).openSettingsFor('deviceAdmin'),
+                  ),
+                  child: Text(
+                    _isLevel1Complete
+                        ? 'Selesai & Mulai Gunakan Jeda'
+                        : 'Aktifkan 3 Izin Level 1 untuk Melanjutkan',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
                     ),
-                    _buildStep(
-                      emoji: '🛑',
-                      title: 'Cegah Kecurangan (Wajib)',
-                      description: 'Langkah terakhir! Izin aksesibilitas memantau dan memblokir upaya bypass atau penonaktifan paksa di pengaturan Android, memastikan kamu tetap fokus pada tujuanmu.',
-                      permissionBadge: 'Accessibility Service',
-                      onAllow: () => ref.read(nativeBridgeServiceProvider).openSettingsFor('accessibility'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -171,127 +309,208 @@ class _PermissionOnboardingScreenState extends ConsumerState<PermissionOnboardin
     );
   }
 
-  Widget _buildStep({
-    required String emoji,
+  Widget _buildLevelHeader({
+    required String badge,
     required String title,
-    required String description,
-    required String permissionBadge,
-    required VoidCallback onAllow,
-    VoidCallback? onSkip,
+    required Color badgeColor,
   }) {
     return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Card Container
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
+        Text(
+          badge,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.6,
+            color: badgeColor,
           ),
-          child: Column(
+        ),
+        const SizedBox(height: 2),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF2D2D2D),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPermissionCard({
+    required IconData icon,
+    required String title,
+    required bool isGranted,
+    required String why,
+    required String whatWeDo,
+    required String whatWeDont,
+    required VoidCallback onAction,
+    String? hint,
+    bool isOptional = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isGranted
+              ? const Color(0xFF87A878).withValues(alpha: 0.6)
+              : Colors.grey[300]!,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
               Container(
-                width: 80,
-                height: 80,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF5F0E8),
-                  shape: BoxShape.circle,
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: isGranted
+                      ? const Color(0xFF87A878).withValues(alpha: 0.15)
+                      : const Color(0xFFF5F0E8),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Center(
-                  child: Text(emoji, style: const TextStyle(fontSize: 42)),
+                child: Icon(
+                  isGranted ? Icons.check_circle_rounded : icon,
+                  color: isGranted
+                      ? const Color(0xFF4A6B3D)
+                      : const Color(0xFF5A5F56),
+                  size: 22,
                 ),
               ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.grey[300]!),
-                ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Text(
-                  permissionBadge,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey[800],
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF2D2D2D),
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF2D2D2D),
+              if (isGranted)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF87A878).withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'Aktif',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF4A6B3D),
+                    ),
+                  ),
+                )
+              else
+                ElevatedButton(
+                  onPressed: onAction,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isOptional
+                        ? const Color(0xFFF5F0E8)
+                        : const Color(0xFF87A878),
+                    foregroundColor:
+                        isOptional ? const Color(0xFF4A6B3D) : Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    'Aktifkan',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
                 ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: Colors.grey[700],
-                  height: 1.45,
-                ),
-                textAlign: TextAlign.center,
-              ),
             ],
           ),
-        ),
-        const SizedBox(height: 32),
-
-        // Action Button
-        SizedBox(
-          width: double.infinity,
-          height: 54,
-          child: ElevatedButton(
-            onPressed: onAllow,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF87A878),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+          const SizedBox(height: 12),
+          _buildInfoLine('Kenapa dibutuhkan', why),
+          const SizedBox(height: 4),
+          _buildInfoLine('Yang Jeda lakukan', whatWeDo),
+          const SizedBox(height: 4),
+          _buildInfoLine('Yang Jeda TIDAK lakukan', whatWeDont),
+          if (!isGranted && hint != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F0E8),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '💡 $hint',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: Colors.grey[800],
+                  height: 1.35,
+                ),
               ),
             ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoLine(String label, String text) {
+    return RichText(
+      text: TextSpan(
+        style: TextStyle(
+          fontSize: 12,
+          color: Colors.grey[700],
+          height: 1.4,
+        ),
+        children: [
+          TextSpan(
+            text: '$label: ',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF2D2D2D),
+            ),
+          ),
+          TextSpan(text: text),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptInBullet(String name, String desc) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('• ',
+            style: TextStyle(
+                fontWeight: FontWeight.bold, color: Color(0xFF4A6B3D))),
+        Expanded(
+          child: RichText(
+            text: TextSpan(
+              style: TextStyle(
+                  fontSize: 12, color: Colors.grey[700], height: 1.35),
               children: [
-                Text(
-                  'Buka Pengaturan & Aktifkan',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                TextSpan(
+                  text: '$name — ',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, color: Color(0xFF2D2D2D)),
                 ),
-                SizedBox(width: 8),
-                Icon(Icons.open_in_new_rounded, size: 18),
+                TextSpan(text: desc),
               ],
             ),
           ),
         ),
-        if (onSkip != null) ...[
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: onSkip,
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.grey[600],
-            ),
-            child: const Text(
-              'Lewati (Tidak Disarankan)',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
       ],
     );
   }
