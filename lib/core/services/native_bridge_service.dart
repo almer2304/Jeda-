@@ -162,6 +162,22 @@ class NativeBridgeService {
     }
   }
 
+  Future<Map<String, bool>> getVpnEnvironmentStatus() async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getVpnEnvironmentStatus');
+      if (res != null) {
+        return {
+          'isRunning': res['isRunning'] == true,
+          'hasOtherVpn': res['hasOtherVpn'] == true,
+          'isPrivateDnsActive': res['isPrivateDnsActive'] == true,
+        };
+      }
+    } catch (e) {
+      debugPrint("Failed to get VPN environment status: '$e'.");
+    }
+    return {'isRunning': false, 'hasOtherVpn': false, 'isPrivateDnsActive': false};
+  }
+
   Future<Map<String, int>> getNativeQuotaUsage() async {
     try {
       final res = await _channel.invokeMethod<Map>('getNativeQuotaUsage');

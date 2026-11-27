@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.PowerManager
@@ -397,6 +399,31 @@ class MainActivity : FlutterActivity() {
                     "stopVpnService" -> {
                         DnsFilterService.stop(this)
                         result.success(null)
+                    }
+                    "getVpnEnvironmentStatus" -> {
+                        var hasOtherVpn = false
+                        var isPrivateDnsActive = false
+                        try {
+                            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                            val activeNetwork = cm?.activeNetwork
+                            if (activeNetwork != null) {
+                                val caps = cm.getNetworkCapabilities(activeNetwork)
+                                hasOtherVpn = (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) && !DnsFilterService.isRunning
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                    val lp = cm.getLinkProperties(activeNetwork)
+                                    isPrivateDnsActive = lp?.isPrivateDnsActive == true
+                                }
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                        result.success(
+                            mapOf(
+                                "isRunning" to DnsFilterService.isRunning,
+                                "hasOtherVpn" to hasOtherVpn,
+                                "isPrivateDnsActive" to isPrivateDnsActive
+                            )
+                        )
                     }
                     "checkVpnStatus" -> {
                         result.success(DnsFilterService.isRunning)
