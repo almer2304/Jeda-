@@ -311,17 +311,23 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "openBatterySettings" -> {
+                        // Direct battery-exemption prompt retained for competition/APK distribution UX.
+                        // NOTE FOR PLAY STORE RELEASE: Replace ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                        // with Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS to comply with Play policy.
                         try {
-                            val intent = Intent().apply {
-                                setClassName("com.itel.powermanager", "com.itel.powermanager.PowerManagerActivity")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    android.net.Uri.parse("package:$packageName")
+                                )
+                                startActivity(intent)
+                            } else {
+                                startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
                             }
-                            startActivity(intent)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             try {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                } else {
-                                    startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
                                 }
                             } catch (e2: Exception) {
                                 e2.printStackTrace()

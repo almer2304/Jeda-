@@ -9,6 +9,7 @@ import '../../core/theme/jeda_typography.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_button.dart';
 import '../../core/widgets/jeda_card.dart';
+import '../../core/widgets/vendor_autostart_guide_card.dart';
 import '../auth/login_screen.dart';
 import 'uninstall_friction_screen.dart';
 
@@ -280,6 +281,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
             ),
           ),
+          const SizedBox(height: 12),
+          const VendorAutostartGuideCard(),
 
           const SizedBox(height: 24),
           _buildSectionHeader('Pencopotan Aplikasi'),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
+import '../../core/widgets/vendor_autostart_guide_card.dart';
 import '../auth/login_screen.dart';
 
 /// Tiered permission onboarding wizard (Level 1 Required, Level 2 Stability Optional,
@@ -226,6 +227,8 @@ class _PermissionOnboardingScreenState
                         .read(nativeBridgeServiceProvider)
                         .openSettingsFor('battery'),
                   ),
+                  const SizedBox(height: 12),
+                  const VendorAutostartGuideCard(),
 
                   const SizedBox(height: 22),
                   _buildLevelHeader(
