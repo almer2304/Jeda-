@@ -84,7 +84,36 @@ D:/Jeda/
 
 ---
 
-## 🚀 Memulai Pengembangan
+## 🚀 Cara Instal dan Setup (Untuk Juri & Pengguna)
+
+### 1. Instalasi Cepat via APK
+1. Unduh file APK rilis (`app-arm64-v8a-release.apk` atau dari landing page `jeda.apk`).
+2. Pasang APK di perangkat Android 8.0+ (API 26+).
+3. Buka **Jeda** dan ikuti **Wizard Izin Bertingkat**:
+   * **Level 1 (Wajib, < 1 menit):** Aktifkan 3 izin inti (**Akses Penggunaan**, **Tampil di Atas Aplikasi Lain**, dan **Notifikasi**). Status tiap izin otomatis diperbarui begitu Anda kembali dari layar Pengaturan.
+   * **Level 2 (Opsional):** Pengecualian Baterai & panduan Autostart per vendor (Xiaomi, Oppo/Realme, Vivo, Samsung, Transsion). Boleh dilewati.
+   * **Level 3 (Opt-in per fitur):** Mode Bodyguard (Device Admin), Mode Presisi (Accessibility), dan Blokir Situs (VPN Lokal) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
+
+### 2. Mode Demo (Khusus Juri / Evaluasi)
+Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji aplikasi:
+1. Buka tab **Pengaturan** di dalam aplikasi Jeda.
+2. Gulir ke kartu **Tentang Aplikasi (`Jeda v1.0.0`)** dan **ketuk 5 kali** berturut-turut.
+3. **Mode Demo** akan aktif dengan perilaku khusus:
+   * Durasi kunci langsung dipersingkat otomatis menjadi **2 menit**.
+   * **Device Admin** dan pemblokiran strict mode terhadap Pengaturan dinonaktifkan.
+   * Seluruh kunci aktif **selalu dapat dibatalkan kapan saja** tanpa menunggu jeda cooldown 4 hari.
+4. Untuk mematikannya kembali, matikan sakelar **Mode Demo (Evaluasi Juri)** di Pengaturan atau ketuk 5 kali lagi pada kartu versi.
+
+---
+
+## 🔒 Transparansi Izin & Dokumentasi Audit
+
+* Lihat [**`PERMISSIONS.md`**](./PERMISSIONS.md) untuk tabel lengkap setiap izin, level prioritas, perilaku jika ditolak, dan jaminan privasi offline.
+* Lihat [**`AUDIT.md`**](./AUDIT.md) untuk laporan audit teknis kode, jaringan, dan arsitektur detektor.
+
+---
+
+## 🛠️ Memulai Pengembangan Lokal
 
 ### Prasyarat
 1. **Flutter SDK** versi `>=3.2.0 <4.0.0`

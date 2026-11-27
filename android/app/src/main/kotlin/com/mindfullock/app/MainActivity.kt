@@ -536,5 +536,6 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
         super.onDestroy()
         LocalBroadcastManager.getInstance(this).unregisterReceiver(blockEventReceiver)
+        try { unregisterReceiver(blockEventReceiver) } catch (_: Exception) {}
     }
 }
