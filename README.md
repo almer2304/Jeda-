@@ -87,7 +87,9 @@ D:/Jeda/
 ## 🚀 Cara Instal dan Setup (Untuk Juri & Pengguna)
 
 ### 1. Instalasi Cepat via APK
-1. Unduh file APK rilis (`app-arm64-v8a-release.apk` atau dari landing page `jeda.apk`).
+1. Unduh file APK rilis (`app-arm64-v8a-release.apk` / `jeda.apk`, **19.5 MB**).
+   * **Build Source Commit:** `6104021`
+   * **SHA-256 (`jeda.apk`):** `bf223a87f3da3a8c9003b4012c768a3a3c1278478476504e394bb50293723931`
 2. Pasang APK di perangkat Android 8.0+ (API 26+).
 3. Buka **Jeda** dan ikuti **Wizard Izin Bertingkat**:
    * **Level 1 (Wajib, < 1 menit):** Aktifkan 3 izin inti (**Akses Penggunaan**, **Tampil di Atas Aplikasi Lain**, dan **Notifikasi**). Status tiap izin otomatis diperbarui begitu Anda kembali dari layar Pengaturan.
@@ -95,14 +97,13 @@ D:/Jeda/
    * **Level 3 (Opt-in per fitur):** Mode Bodyguard (Device Admin), Mode Presisi (Accessibility), dan Blokir Situs (VPN Lokal) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
 
 ### 2. Mode Demo (Khusus Juri / Evaluasi)
-Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji aplikasi:
-1. Buka tab **Pengaturan** di dalam aplikasi Jeda.
-2. Gulir ke kartu **Tentang Aplikasi (`Jeda v1.0.0`)** dan **ketuk 5 kali** berturut-turut.
-3. **Mode Demo** akan aktif dengan perilaku khusus:
-   * Durasi kunci langsung dipersingkat otomatis menjadi **2 menit**.
-   * **Device Admin** dan pemblokiran strict mode terhadap Pengaturan dinonaktifkan.
-   * Seluruh kunci aktif **selalu dapat dibatalkan kapan saja** tanpa menunggu jeda cooldown 4 hari.
-4. Untuk mematikannya kembali, matikan sakelar **Mode Demo (Evaluasi Juri)** di Pengaturan atau ketuk 5 kali lagi pada kartu versi.
+Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji aplikasi (tanpa tombol rahasia yang bisa membypass kunci nyata):
+1. Buka tab **Pengaturan** > bagian **Mode Demo (Evaluasi)** > aktifkan sakelar **Mode Demo**.
+2. **Aturan Keamanan Mode Demo:**
+   * Hanya dapat dinyalakan saat **tidak ada kunci nyata yang aktif**.
+   * Menampilkan banner permanen **`MODE DEMO`** di bagian atas aplikasi selama aktif.
+   * Kunci yang dibuat saat Mode Demo ditandai terpisah: durasi kunci langsung **2 menit**, tanpa strict mode/Device Admin, dan **selalu dapat dibatalkan kapan saja**.
+   * Mematikan Mode Demo **tidak mempengaruhi kunci non-demo**.
 
 ---
 
