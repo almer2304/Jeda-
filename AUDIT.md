@@ -1,8 +1,23 @@
 # AUDIT.md — Audit Izin, Arsitektur, & Jaringan Aplikasi Jeda (T0)
 
-Dokumen ini adalah hasil audit kode sumber aktual pada repositori `D:\Jeda` sebelum dilakukan perubahan kode apa pun (Tugas T0).
+Dokumen ini mencatat kondisi awal kode sumber `D:\Jeda` sebelum refactor T0–T11, diikuti ringkasan status terkini setelah seluruh perubahan diterapkan.
 
 ---
+
+## Status Sekarang (Ringkasan Before / After Pasca T0–T11)
+
+| Temuan Audit | Sebelum (Kondisi Awal T0) | Sekarang (Pasca T0–T11) |
+|---|---|---|
+| **Accessibility membaca isi layar** | `canRetrieveWindowContent="true"`; memanggil `rootInActiveWindow` & `findAccessibilityNodeInfosByText("Jeda")`. | `canRetrieveWindowContent="false"`; hanya `TYPE_WINDOW_STATE_CHANGED`; `packageNames` dibatasi dinamis. **0 hasil** grep `rootInActiveWindow` / `findAccessibilityNodeInfosByText`. Opsional (Level 3). |
+| **Pengiriman `package_name` ke backend** | Otomatis mengirim `sync-locks` (`package_name`, `app_name`, `schedule_details`) & `report-forced-open` saat login. | Default **OFF** untuk pengguna solo. Toggle opt-in *"Sinkronkan aturan ke akun"* hanya mengirim payload minimal (tanpa `app_name` & jadwal detail). `report-forced-open` hanya dikirim saat ada tantangan aktif untuk paket tersebut. |
+| **Workaround vendor Transsion** | `VirtualDisplay` 1×1 (`JedaFocusGuardDisplay`), `PushJobIntentService`, action palsu `QS_TILE` / `APPWIDGET_UPDATE`. | Dihapus dari `main` dan diarsipkan di branch `legacy/transsion-keepalive`. Diganti foreground service + watchdog tidak eksak + panduan autostart Transsion (Level 2). |
+| **Deteksi ganda (dual-active)** | `AppMonitorService` (polling 300 ms) dan `JedaAccessibilityService` (event + loop 1000 ms) berjalan bersamaan. | Strategy pattern (`ForegroundDetector` + `DetectorSelector`): hanya satu detektor aktif (default `UsageStatsDetector` 400 ms saat layar menyala & ada aturan aktif, atau `AccessibilityDetector` bila diaktifkan). |
+| **Izin yang dihapus** | Manifest memuat `QUERY_ALL_PACKAGES`, `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`, dan `WAKE_LOCK`. | `QUERY_ALL_PACKAGES` diganti `<queries>`; `USE_EXACT_ALARM` & `SCHEDULE_EXACT_ALARM` dihapus (watchdog tidak eksak); `WAKE_LOCK` dihapus (tidak pernah dipakai). |
+| **Mode Demo (Juri)** | Belum ada → sempat memakai ketuk 5x. | Toggle eksplisit di Pengaturan, hanya bisa dinyalakan saat tidak ada kunci aktif, banner permanen `MODE DEMO`, kunci demo terisolasi (`isDemo`), dan tidak mempengaruhi kunci non-demo. |
+
+---
+
+# Kondisi Awal (Sebelum T0–T11)
 
 ## 1. Pemetaan Penggunaan Setiap Izin
 
