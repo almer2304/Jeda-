@@ -1,5 +1,5 @@
 class ApiConstants {
-  // Base URL backend Jeda (ngrok tunnel)
+  // Base URL backend Jeda
   static const String baseUrl = 'https://jeda-backend.vercel.app/api';
 
   // Google Sign-In Server Client ID
