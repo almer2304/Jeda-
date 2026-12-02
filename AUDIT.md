@@ -132,3 +132,49 @@ Berikut beberapa temuan penting yang **bertentangan dengan asumsi dokumen instru
    - Arsip workaround Transsion (`PushJobIntentService`, `VirtualDisplay` 1x1, action `QS_TILE` / `APPWIDGET_UPDATE`) dipindahkan ke branch `legacy/transsion-keepalive`.
    - Pada branch `main`, mesin kebijakan latar belakang agresif Transsion (Griffin / Smart Manager) berpotensi menghentikan `AppMonitorService` saat layar mati lama atau setelah reboot jika pengguna belum mengaktifkan **Auto-start** dan **Unrestricted Battery** secara manual.
    - Mitigasi standar: `AppMonitorService` sebagai foreground service + watchdog alarm tidak eksak (`setAndAllowWhileIdle`) + `JobScheduler` standar + panduan autostart khusus Transsion (HiOS/XOS/itel) pada onboarding Level 2 (T8).
+
+
+---
+
+## 8. Hasil Scan Riwayat Git (Secret, Keystore, API Key, & URL Sensitif)
+
+*Catatan: `gitleaks` tidak terpasang di mesin ini; pemindaian dilakukan langsung pada seluruh riwayat commit (`git log --all --full-history` & `git log --all -S`). **Tidak ada** riwayat git yang diubah/dihapus tanpa konfirmasi.*
+
+| Pola / File yang Dipindai | Hasil di Riwayat Git | Detail & Rekomendasi |
+|---|---|---|
+| `*.jks`, `*.keystore`, `key.properties`, `.env*` | **0 temuan (BERSIH)** | File keystore dan `key.properties` tidak pernah masuk ke riwayat git. |
+| Password keystore (`JedaMindfulLock2026`) | **0 temuan (BERSIH)** | Tidak pernah ter-commit ke riwayat git. |
+| `storePassword` | 1 commit (`c0224d0`) | Hanya nama properti `keystoreProperties.getProperty("storePassword")` di `build.gradle.kts` (bukan nilai password). |
+| `android/app/google-services.json` (`AIza...`) | **Ditemukan** di commit `2394ba4` *(masih terlacak di `main`)* | Berisi Firebase Android Client API Key & OAuth Client ID. Di Android, nilai ini adalah identifier klien publik (bukan secret server), namun disarankan membatasi API Key berdasarkan Package Name + SHA-1 di Google Cloud Console. |
+| `googleServerClientId` (`*.apps.googleusercontent.com`) | **Ditemukan** di commit `2394ba4` (`lib/core/constants/api_constants.dart`) | Public OAuth 2.0 Web Client ID untuk `google_sign_in` (bukan client secret). |
+| `ngrok` | **Ditemukan** di commit `2394ba4` (`api_constants.dart` & `api_service.dart`) | Header `'ngrok-skip-browser-warning': 'true'` dan komentar URL dev lama (Base URL produksi saat ini: `https://jeda-backend.vercel.app/api`). |
+
+---
+
+## 9. Verifikasi Grep API Aksesibilitas Terlarang
+
+Pemindaian seluruh kode sumber pada `D:\Jeda\android\app\src` dan `D:\Jeda\lib`:
+- `rootInActiveWindow`: **0 hasil**
+- `findAccessibilityNodeInfosByText`: **0 hasil**
+
+---
+
+## 10. Hasil Pengujian (Otomatis & 8 Skenario Uji Bagian 7)
+
+### A. Pengujian Otomatis (Lulus di Mesin Build)
+- `flutter analyze`: **LULUS (0 issues)**
+- `flutter test test/schedule_evaluation_test.dart`: **LULUS (4/4 test passed)** — mencakup jadwal hari yang sama, jadwal lintas tengah malam (`22:00–06:00`), wrap-around Minggu→Senin (`weekday 7 → 1`), dan deteksi konflik overlap lintas tengah malam.
+
+### B. 8 Skenario Uji Manual di Perangkat / Emulator
+*Status lingkungan saat audit dijalankan (2026-12-02): `adb devices` tidak mendeteksi perangkat fisik yang terhubung dan `flutter emulators` tidak menemukan AVD image terpasang di mesin build. Tabel di bawah disiapkan untuk pencatatan langsung saat pengujian di HP/emulator Android 11, 14, dan 15:*
+
+| # | Skenario Uji | Status | Perangkat & Versi Android | Latensi Deteksi (ms) | Catatan |
+|---|---|---|---|---|---|
+| 1 | Instal bersih, selesaikan Level 1 (< 1 menit), buat kunci kuota, buka app terkunci → overlay muncul | **Menunggu HP/AVD** | — | UsageStats: `___ ms` / A11y: `___ ms` | Siap diuji dengan APK rilis terbaru |
+| 2 | Kunci terjadwal mulai & berakhir sesuai jam (termasuk lintas tengah malam) | **Unit Test LULUS** / Manual Menunggu HP | — | — | Logika jadwal lulus 4/4 unit test |
+| 3 | Reboot HP → aturan pulih otomatis (`BootReceiver`) | **Menunggu HP/AVD** | — | — | — |
+| 4 | Mode pesawat → 3 mode kunci inti tetap jalan 100% offline | **Menunggu HP/AVD** | — | — | — |
+| 5 | Cabut izin overlay / Usage Access → notifikasi peringatan lokal muncul (`TamperingGuard`) | **Menunggu HP/AVD** | — | — | — |
+| 6 | Strict mode tanpa Accessibility → membuka Pengaturan memunculkan overlay (`StrictModeGuard`) | **Menunggu HP/AVD** | — | — | — |
+| 7 | Aktifkan lalu nonaktifkan Accessibility, Device Admin, & VPN → tanpa crash & fitur inti tetap jalan | **Menunggu HP/AVD** | — | — | — |
+| 8 | Daftar pemilih aplikasi lengkap di Android 11+ tanpa `QUERY_ALL_PACKAGES` | **Menunggu HP/AVD** | — | — | — |
