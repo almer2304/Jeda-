@@ -242,11 +242,6 @@ class AppMonitorService : Service() {
         scope.launch {
             while (isActive) {
                 try {
-                    val dnsEnabled = BlockRulesManager.isDnsFilterEnabled(this@AppMonitorService)
-                    if (dnsEnabled && !DnsFilterService.isRunning) {
-                        val dnsIntent = Intent(this@AppMonitorService, DnsFilterService::class.java)
-                        startService(dnsIntent)
-                    }
                     BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
                 } catch (e: Exception) {
                     e.printStackTrace()

@@ -63,7 +63,6 @@ class NativeBridgeService {
       final battery = await _channel.invokeMethod<bool>('checkBatteryOptimization') ?? false;
       final deviceAdmin = await _channel.invokeMethod<bool>('checkDeviceAdminPermission') ?? false;
       final accessibility = await _channel.invokeMethod<bool>('checkAccessibilityPermission') ?? false;
-      final vpn = await _channel.invokeMethod<bool>('checkVpnStatus') ?? false;
       return {
         'usage': usage,
         'overlay': overlay,
@@ -71,7 +70,6 @@ class NativeBridgeService {
         'battery': battery,
         'deviceAdmin': deviceAdmin,
         'accessibility': accessibility,
-        'vpn': vpn,
       };
     } on PlatformException catch (e) {
       debugPrint("Failed to check permissions: '${e.message}'.");
@@ -82,7 +80,6 @@ class NativeBridgeService {
         'battery': false,
         'deviceAdmin': false,
         'accessibility': false,
-        'vpn': false,
       };
     }
   }
@@ -144,38 +141,6 @@ class NativeBridgeService {
       debugPrint("Failed to get installed apps: '$e'.");
       return [];
     }
-  }
-
-  Future<void> startVpnService() async {
-    try {
-      await _channel.invokeMethod('startVpnService');
-    } on PlatformException catch (e) {
-      debugPrint("Failed to start VPN service: '${e.message}'.");
-    }
-  }
-
-  Future<void> stopVpnService() async {
-    try {
-      await _channel.invokeMethod('stopVpnService');
-    } on PlatformException catch (e) {
-      debugPrint("Failed to stop VPN service: '${e.message}'.");
-    }
-  }
-
-  Future<Map<String, bool>> getVpnEnvironmentStatus() async {
-    try {
-      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getVpnEnvironmentStatus');
-      if (res != null) {
-        return {
-          'isRunning': res['isRunning'] == true,
-          'hasOtherVpn': res['hasOtherVpn'] == true,
-          'isPrivateDnsActive': res['isPrivateDnsActive'] == true,
-        };
-      }
-    } catch (e) {
-      debugPrint("Failed to get VPN environment status: '$e'.");
-    }
-    return {'isRunning': false, 'hasOtherVpn': false, 'isPrivateDnsActive': false};
   }
 
   Future<Map<String, int>> getNativeQuotaUsage() async {

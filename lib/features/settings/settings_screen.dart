@@ -21,11 +21,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  // Deferred feature flag: DNS filter forwards queries to third-party CleanBrowsing
-  // and does not yet enforce user-chosen domains; hidden from UI until local filtering is built.
-  static const bool _showDnsFilterFeature = false;
-
-  bool _isVpnEnabled = false;
   bool _isDemoMode = false;
   bool _isCloudRuleSyncEnabled = false;
   Future<Map<String, bool>>? _permissionsFuture;
@@ -52,14 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   void _refreshPermissions() {
     setState(() {
-      _permissionsFuture = ref.read(nativeBridgeServiceProvider).checkAllPermissions().then((permissions) {
-        if (mounted) {
-          setState(() {
-            _isVpnEnabled = permissions['vpn'] ?? false;
-          });
-        }
-        return permissions;
-      });
+      _permissionsFuture = ref.read(nativeBridgeServiceProvider).checkAllPermissions();
     });
   }
 
@@ -330,113 +318,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
             ),
           ),
-
-          if (_showDnsFilterFeature) ...[
-          const SizedBox(height: 24),
-          _buildSectionHeader('Blokir Situs (Opsional • VPN Lokal)'),
-          JedaCard(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              children: [
-                SwitchListTile(
-                  title: const Text('Blokir Situs', style: JedaTypography.labelBold),
-                  subtitle: const Text(
-                    'Modul opsional (nonaktif default). Menyaring situs judi & konten berisiko melalui DNS lokal tanpa mengirim trafik ke server Jeda.',
-                    style: JedaTypography.caption,
-                  ),
-                  value: _isVpnEnabled,
-                  activeThumbColor: JedaColors.primary,
-                  onChanged: (value) async {
-                    if (!value) {
-                      setState(() => _isVpnEnabled = false);
-                      await ref.read(nativeBridgeServiceProvider).stopVpnService();
-                      return;
-                    }
-
-                    // Check VPN conflict & Private DNS before asking VPN permission
-                    final vpnEnv = await ref.read(nativeBridgeServiceProvider).getVpnEnvironmentStatus();
-                    if (!context.mounted) return;
-
-                    if (vpnEnv['hasOtherVpn'] == true) {
-                      await showDialog<void>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          shape: const RoundedRectangleBorder(borderRadius: JedaRadii.borderR16),
-                          title: const Text('VPN Lain Sedang Aktif', style: JedaTypography.heading3),
-                          content: const Text(
-                            'Android hanya mengizinkan satu layanan VPN aktif dalam satu waktu. Nonaktifkan VPN lain terlebih dahulu jika ingin menyalakan fitur Blokir Situs Jeda.',
-                            style: JedaTypography.body,
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: const Text('Mengerti'),
-                            ),
-                          ],
-                        ),
-                      );
-                      return;
-                    }
-
-                    final isPrivateDns = vpnEnv['isPrivateDnsActive'] == true;
-                    final consent = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        shape: const RoundedRectangleBorder(borderRadius: JedaRadii.borderR16),
-                        title: const Text('Aktifkan Blokir Situs (VPN Lokal)?', style: JedaTypography.heading3),
-                        content: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '• Tujuan: Mengarahkan resolusi DNS perangkat ke filter keluarga (CleanBrowsing) untuk memblokir situs judi & dewasa.\n'
-                              '• Privasi: Konfigurasi VPN berjalan lokal di HP Anda. Tidak ada trafik internet Anda yang dikirim ke server Jeda.\n'
-                              '• Opsional: Seluruh penguncian aplikasi tetap berfungsi penuh meski fitur ini mati.',
-                              style: JedaTypography.body,
-                            ),
-                            if (isPrivateDns) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.orange.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Text(
-                                  '⚠️ Private DNS aktif di perangkat ini. Filter DNS mungkin tidak berlaku penuh selama Private DNS Android menyala.',
-                                  style: JedaTypography.caption,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Batal'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: JedaColors.primary,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: const Text('Saya Setuju & Aktifkan'),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    if (consent == true) {
-                      await ref.read(nativeBridgeServiceProvider).startVpnService();
-                      Future.delayed(const Duration(milliseconds: 800), _refreshPermissions);
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          ],
 
           const SizedBox(height: 24),
           _buildSectionHeader('Mode Demo (Evaluasi)'),

@@ -80,16 +80,6 @@ class BootReceiver : BroadcastReceiver() {
                     }
                     scheduleWatchdogAlarm(appCtx, if (isBootOrUnlockEvent) 30_000L else 120_000L)
                 }
-
-                val dnsEnabled = BlockRulesManager.isDnsFilterEnabled(appCtx)
-                if (dnsEnabled && !DnsFilterService.isRunning) {
-                    try {
-                        val dnsIntent = Intent(appCtx, DnsFilterService::class.java)
-                        appCtx.startService(dnsIntent)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
             } catch (e: Exception) {
                 e.printStackTrace()
             }

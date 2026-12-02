@@ -6,9 +6,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.VpnService
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -40,7 +37,6 @@ class MainActivity : FlutterActivity() {
 
     private val METHOD_CHANNEL = "com.mindfullock/control"
     private val EVENT_CHANNEL = "com.mindfullock/app_events"
-    private val VPN_REQUEST_CODE = 1001
     
     private var eventSink: EventChannel.EventSink? = null
     private var isGlobalReceiverRegistered: Boolean = false
@@ -394,47 +390,6 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
-                    "startVpnService" -> {
-                        val vpnIntent = VpnService.prepare(this)
-                        if (vpnIntent != null) {
-                            startActivityForResult(vpnIntent, VPN_REQUEST_CODE)
-                        } else {
-                            DnsFilterService.start(this)
-                        }
-                        result.success(null)
-                    }
-                    "stopVpnService" -> {
-                        DnsFilterService.stop(this)
-                        result.success(null)
-                    }
-                    "getVpnEnvironmentStatus" -> {
-                        var hasOtherVpn = false
-                        var isPrivateDnsActive = false
-                        try {
-                            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                            val activeNetwork = cm?.activeNetwork
-                            if (activeNetwork != null) {
-                                val caps = cm.getNetworkCapabilities(activeNetwork)
-                                hasOtherVpn = (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) && !DnsFilterService.isRunning
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                    val lp = cm.getLinkProperties(activeNetwork)
-                                    isPrivateDnsActive = lp?.isPrivateDnsActive == true
-                                }
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                        result.success(
-                            mapOf(
-                                "isRunning" to DnsFilterService.isRunning,
-                                "hasOtherVpn" to hasOtherVpn,
-                                "isPrivateDnsActive" to isPrivateDnsActive
-                            )
-                        )
-                    }
-                    "checkVpnStatus" -> {
-                        result.success(DnsFilterService.isRunning)
-                    }
                     "checkDeviceAdminPermission" -> {
                         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
                         val compName = ComponentName(this, JedaDeviceAdminReceiver::class.java)
@@ -518,13 +473,6 @@ class MainActivity : FlutterActivity() {
                 e.printStackTrace()
                 result.error("ERROR", e.message, null)
             }
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == VPN_REQUEST_CODE && resultCode == RESULT_OK) {
-            DnsFilterService.start(this)
         }
     }
 
