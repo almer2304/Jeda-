@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
     private val VPN_REQUEST_CODE = 1001
     
     private var eventSink: EventChannel.EventSink? = null
+    private var isGlobalReceiverRegistered: Boolean = false
 
     private val blockEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -536,6 +537,11 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
         super.onDestroy()
         LocalBroadcastManager.getInstance(this).unregisterReceiver(blockEventReceiver)
-        try { unregisterReceiver(blockEventReceiver) } catch (_: Exception) {}
+        if (isGlobalReceiverRegistered) {
+            try {
+                unregisterReceiver(blockEventReceiver)
+            } catch (_: Exception) {}
+            isGlobalReceiverRegistered = false
+        }
     }
 }
