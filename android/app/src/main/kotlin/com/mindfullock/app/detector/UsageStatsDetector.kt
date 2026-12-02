@@ -27,6 +27,8 @@ class UsageStatsDetector(private val context: Context) : ForegroundDetector {
         /** Single configurable polling interval (300–500 ms recommended). */
         const val POLLING_INTERVAL_MS: Long = 400L
         private const val EVENT_LOOKBACK_WINDOW_MS: Long = 10_000L
+        /** Max sleep when only future scheduled rules exist (cheap boundary check). */
+        private const val MAX_IDLE_SCHEDULE_SLEEP_MS: Long = 30_000L
     }
 
     private val appContext = context.applicationContext
@@ -126,6 +128,20 @@ class UsageStatsDetector(private val context: Context) : ForegroundDetector {
             while (isActive && isStarted && isScreenOn) {
                 if (!BlockRulesManager.hasCachedRules()) {
                     delay(POLLING_INTERVAL_MS * 3)
+                    continue
+                }
+                // Cheap schedule-boundary wakeup: when no rule is actively blocking right now
+                // (e.g. only future scheduled rules exist), sleep until the next schedule boundary
+                // without hitting UsageStatsManager, so a schedule starting while screen is ON
+                // still triggers right on time.
+                if (!BlockRulesManager.hasActiveRuleNow()) {
+                    val msUntilNext = BlockRulesManager.millisUntilNextScheduledStart()
+                    val sleepMs = if (msUntilNext != null) {
+                        msUntilNext.coerceIn(POLLING_INTERVAL_MS, MAX_IDLE_SCHEDULE_SLEEP_MS)
+                    } else {
+                        MAX_IDLE_SCHEDULE_SLEEP_MS
+                    }
+                    delay(sleepMs)
                     continue
                 }
                 try {

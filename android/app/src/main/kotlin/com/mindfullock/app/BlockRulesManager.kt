@@ -209,6 +209,46 @@ object BlockRulesManager {
     @Synchronized
     fun hasCachedRules(): Boolean = blockedRules.isNotEmpty()
 
+    /**
+     * True if any cached rule requires active foreground polling right now:
+     * any quota rule (needs usage tracking), any active direct lock, or any currently active scheduled lock.
+     */
+    @Synchronized
+    fun hasActiveRuleNow(): Boolean {
+        for (rule in blockedRules) {
+            if (rule.optBoolean("isQuota", false)) return true
+            if (checkRuleBlocked(rule)) return true
+        }
+        return false
+    }
+
+    /**
+     * Cheaply computes milliseconds until the earliest upcoming scheduled lock start.
+     * Returns null if there are no scheduled rules.
+     */
+    @Synchronized
+    fun millisUntilNextScheduledStart(now: Calendar = Calendar.getInstance()): Long? {
+        var earliest: Long? = null
+        for (rule in blockedRules) {
+            if (!rule.optBoolean("isScheduled", false)) continue
+            val daysArray = rule.optJSONArray("days") ?: continue
+            val days = HashSet<Int>()
+            for (i in 0 until daysArray.length()) {
+                days.add(daysArray.getInt(i))
+            }
+            val ms = ScheduleEvaluator.millisUntilNextStart(
+                startHour = rule.optInt("startHour", -1),
+                startMinute = rule.optInt("startMinute", -1),
+                days = days,
+                now = now
+            )
+            if (ms != null && (earliest == null || ms < earliest)) {
+                earliest = ms
+            }
+        }
+        return earliest
+    }
+
     @Synchronized
     fun getTrackedPackages(): Set<String> {
         val packages = HashSet<String>()
@@ -300,42 +340,21 @@ object BlockRulesManager {
         val isScheduled = rule.optBoolean("isScheduled", false)
         if (isScheduled) {
             val calendar = Calendar.getInstance()
-            val currentDay = calendar.get(Calendar.DAY_OF_WEEK)
-            val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-            val currentMinute = calendar.get(Calendar.MINUTE)
-            val currentTimeMin = currentHour * 60 + currentMinute
-            
-            val startMin = rule.optInt("startHour") * 60 + rule.optInt("startMinute")
-            val endMin = rule.optInt("endHour") * 60 + rule.optInt("endMinute")
-            
             val daysArray = rule.optJSONArray("days") ?: JSONArray()
-            val hasDay: (Int) -> Boolean = { day ->
-                var found = false
-                for (i in 0 until daysArray.length()) {
-                    if (daysArray.getInt(i) == day) {
-                        found = true
-                        break
-                    }
-                }
-                found
+            val days = HashSet<Int>()
+            for (i in 0 until daysArray.length()) {
+                days.add(daysArray.getInt(i))
             }
-            
-            if (startMin <= endMin) {
-                if (hasDay(currentDay) && currentTimeMin in startMin..endMin) {
-                    return true
-                }
-            } else {
-                // Interval crosses midnight (e.g. 19:30 to 16:35)
-                // Part A: Started today before midnight
-                if (hasDay(currentDay) && currentTimeMin >= startMin) {
-                    return true
-                }
-                // Part B: Started yesterday and ending today after midnight
-                val prevDay = if (currentDay == Calendar.SUNDAY) Calendar.SATURDAY else currentDay - 1
-                if (hasDay(prevDay) && currentTimeMin <= endMin) {
-                    return true
-                }
-            }
+            return ScheduleEvaluator.isScheduleActiveAt(
+                startHour = rule.optInt("startHour"),
+                startMinute = rule.optInt("startMinute"),
+                endHour = rule.optInt("endHour"),
+                endMinute = rule.optInt("endMinute"),
+                days = days,
+                dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK),
+                hourOfDay = calendar.get(Calendar.HOUR_OF_DAY),
+                minute = calendar.get(Calendar.MINUTE)
+            )
         } else {
             val endTime = rule.optLong("endTimeMillis", 0)
             if (endTime == 0L || System.currentTimeMillis() < endTime) {
