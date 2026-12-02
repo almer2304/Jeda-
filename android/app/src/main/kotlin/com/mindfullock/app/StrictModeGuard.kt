@@ -58,19 +58,18 @@ object StrictModeGuard {
     }
 
     /**
-     * Strict mode is active when a direct lock (detox penuh) is currently active
-     * OR Bodyguard (Device Admin) is enabled alongside at least one active rule,
-     * AND demo mode is NOT enabled.
+     * Strict mode is active when a real (non-demo) direct lock (detox penuh) is active
+     * OR Bodyguard (Device Admin) is enabled alongside at least one non-demo rule.
+     * Demo rules never trigger strict mode, and toggling Demo Mode cannot bypass real locks.
      */
     fun isStrictModeActive(context: Context): Boolean {
-        if (BlockRulesManager.isDemoModeEnabled(context)) return false
         if (BlockRulesManager.hasStrictLockActive()) return true
+        if (!BlockRulesManager.hasNonDemoRules()) return false
 
         return try {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             val compName = ComponentName(context, JedaDeviceAdminReceiver::class.java)
-            val isAdmin = dpm?.isAdminActive(compName) == true
-            isAdmin && BlockRulesManager.hasCachedRules()
+            dpm?.isAdminActive(compName) == true
         } catch (_: Exception) {
             false
         }

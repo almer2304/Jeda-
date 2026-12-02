@@ -25,27 +25,60 @@ import '../gamification/gamification_screen.dart';
 import '../../core/services/api_service.dart';
 import '../../core/providers/auth_provider.dart';
 
-class DashboardScreen extends StatefulWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   int _currentIndex = 0;
   final Set<int> _loadedTabs = {0};
 
   @override
   Widget build(BuildContext context) {
+    final isDemoMode = ref.watch(demoModeProvider);
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
+      body: Column(
         children: [
-          const DashboardBody(),
-          _loadedTabs.contains(1) ? const GamificationScreen() : const SizedBox.shrink(),
-          _loadedTabs.contains(2) ? const EducationScreen() : const SizedBox.shrink(),
-          _loadedTabs.contains(3) ? const SettingsScreen() : const SizedBox.shrink(),
+          if (isDemoMode)
+            Container(
+              width: double.infinity,
+              color: const Color(0xFFD9822B),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                MediaQuery.of(context).padding.top + 6,
+                16,
+                6,
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.science_outlined, size: 15, color: Colors.white),
+                  SizedBox(width: 6),
+                  Text(
+                    'MODE DEMO • Kunci baru berdurasi 2 menit & dapat dibatalkan',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(
+              index: _currentIndex,
+              children: [
+                const DashboardBody(),
+                _loadedTabs.contains(1) ? const GamificationScreen() : const SizedBox.shrink(),
+                _loadedTabs.contains(2) ? const EducationScreen() : const SizedBox.shrink(),
+                _loadedTabs.contains(3) ? const SettingsScreen() : const SizedBox.shrink(),
+              ],
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -689,7 +722,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final isCurrentlyBlocking = lock.isCurrentlyBlocking;
     final intervals = lock.allIntervals;
     final storage = ref.read(storageServiceProvider);
-    final canDeleteNow = storage.canDeleteLockNow();
+    final canDeleteNow = storage.canDeleteLockNow(itemId: lock.id);
     final remainingCooldown = storage.getRemainingDeletionCooldown();
 
     showModalBottomSheet(
@@ -1072,7 +1105,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   Future<void> _confirmDeleteLock(LockEntry lock, BuildContext sheetCtx) async {
     final storage = ref.read(storageServiceProvider);
-    if (!storage.canDeleteLockNow()) {
+    if (!storage.canDeleteLockNow(itemId: lock.id)) {
       final remaining = storage.getRemainingDeletionCooldown();
       await _showDeletionCooldownBlockedModal(
         itemName: lock.appName,
@@ -1132,7 +1165,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final isExhausted = quota.isQuotaExhausted;
     final isEmergency = quota.isEmergencyActive;
     final storage = ref.read(storageServiceProvider);
-    final canDeleteNow = storage.canDeleteLockNow();
+    final canDeleteNow = storage.canDeleteLockNow(itemId: quota.id);
     final remainingCooldown = storage.getRemainingDeletionCooldown();
 
     showModalBottomSheet(
@@ -1352,7 +1385,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   Future<void> _confirmDeleteQuota(QuotaEntry quota, BuildContext sheetCtx) async {
     final storage = ref.read(storageServiceProvider);
-    if (!storage.canDeleteLockNow()) {
+    if (!storage.canDeleteLockNow(itemId: quota.id)) {
       final remaining = storage.getRemainingDeletionCooldown();
       await _showDeletionCooldownBlockedModal(
         itemName: quota.groupName,

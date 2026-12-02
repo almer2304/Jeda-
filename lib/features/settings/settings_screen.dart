@@ -24,7 +24,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isVpnEnabled = false;
   bool _isDemoMode = false;
   bool _isCloudRuleSyncEnabled = false;
-  int _aboutTapCount = 0;
   Future<Map<String, bool>>? _permissionsFuture;
 
   @override
@@ -434,69 +433,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
 
           const SizedBox(height: 24),
-          _buildSectionHeader('Tentang Aplikasi'),
-          if (_isDemoMode) ...[
-            JedaCard(
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Mode Demo (Evaluasi Juri)', style: JedaTypography.labelBold),
-                subtitle: const Text(
-                  'Durasi kunci langsung dipersingkat menjadi 2 menit, Device Admin & strict mode dinonaktifkan, dan semua kunci bisa langsung dibatalkan kapan saja.',
-                  style: JedaTypography.caption,
-                ),
-                value: _isDemoMode,
-                activeThumbColor: JedaColors.primary,
-                onChanged: (val) async {
-                  final storage = ref.read(storageServiceProvider);
-                  await storage.setDemoMode(val);
-                  await ref.read(nativeBridgeServiceProvider).setDemoMode(val);
-                  if (mounted) {
-                    setState(() => _isDemoMode = val);
-                  }
-                },
+          _buildSectionHeader('Mode Demo (Evaluasi)'),
+          JedaCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: SwitchListTile(
+              title: const Text('Mode Demo', style: JedaTypography.labelBold),
+              subtitle: const Text(
+                'Hanya dapat dinyalakan saat tidak ada kunci aktif. Kunci yang dibuat selama Mode Demo ditandai terpisah (durasi 2 menit, selalu bisa dibatalkan) dan tidak mempengaruhi kunci nyata.',
+                style: JedaTypography.caption,
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          GestureDetector(
-            onTap: () async {
-              _aboutTapCount++;
-              if (_aboutTapCount >= 5) {
-                _aboutTapCount = 0;
-                final nextVal = !_isDemoMode;
+              value: _isDemoMode,
+              activeThumbColor: JedaColors.primary,
+              onChanged: (val) async {
                 final storage = ref.read(storageServiceProvider);
-                await storage.setDemoMode(nextVal);
-                await ref.read(nativeBridgeServiceProvider).setDemoMode(nextVal);
-                if (nextVal) {
-                  await ref.read(nativeBridgeServiceProvider).removeDeviceAdmin();
+                if (val && storage.hasActiveNonDemoLocks()) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Mode Demo hanya bisa dinyalakan saat tidak ada kunci aktif.',
+                      ),
+                    ),
+                  );
+                  return;
                 }
+                await storage.setDemoMode(val);
+                await ref.read(nativeBridgeServiceProvider).setDemoMode(val);
+                ref.read(demoModeProvider.notifier).state = val;
                 if (context.mounted) {
-                  setState(() => _isDemoMode = nextVal);
-                  _refreshPermissions();
+                  setState(() => _isDemoMode = val);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        nextVal
-                            ? 'Mode Demo aktif: kunci 2 menit, tanpa Device Admin, selalu bisa dibatalkan.'
-                            : 'Mode Demo dinonaktifkan.',
+                        val
+                            ? 'Mode Demo aktif. Banner MODE DEMO ditampilkan permanen.'
+                            : 'Mode Demo dinonaktifkan. Kunci non-demo tetap aman.',
                       ),
                     ),
                   );
                 }
-              }
-            },
-            child: const JedaCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Jeda v1.0.0', style: JedaTypography.labelBold),
-                  SizedBox(height: 6),
-                  Text(
-                    'Pemrosesan pembatasan berjalan 100% lokal pada perangkat. Jeda menghormati privasi penuh Anda tanpa pelacak latar belakang.',
-                    style: JedaTypography.caption,
-                  ),
-                ],
-              ),
+              },
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          _buildSectionHeader('Tentang Aplikasi'),
+          const JedaCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Jeda v1.0.0', style: JedaTypography.labelBold),
+                SizedBox(height: 6),
+                Text(
+                  'Pemrosesan pembatasan berjalan 100% lokal pada perangkat. Jeda menghormati privasi penuh Anda tanpa pelacak latar belakang.',
+                  style: JedaTypography.caption,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 32),

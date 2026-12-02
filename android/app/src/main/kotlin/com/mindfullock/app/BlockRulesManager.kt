@@ -220,9 +220,15 @@ object BlockRulesManager {
     }
 
     @Synchronized
+    fun hasNonDemoRules(): Boolean {
+        return blockedRules.any { !it.optBoolean("isDemo", false) }
+    }
+
+    @Synchronized
     fun hasStrictLockActive(): Boolean {
         for (rule in blockedRules) {
-            // Strict mode applies when a direct lock (detox penuh) is currently active
+            // Strict mode applies ONLY when a real (non-demo) direct lock (detox penuh) is currently active
+            if (rule.optBoolean("isDemo", false)) continue
             if (!rule.optBoolean("isQuota", false) && !rule.optBoolean("isScheduled", false)) {
                 if (checkRuleBlocked(rule)) return true
             }
