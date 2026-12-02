@@ -143,7 +143,7 @@ Berikut beberapa temuan penting yang **bertentangan dengan asumsi dokumen instru
 | Pola / File yang Dipindai | Hasil di Riwayat Git | Detail & Rekomendasi |
 |---|---|---|
 | `*.jks`, `*.keystore`, `key.properties`, `.env*` | **0 temuan (BERSIH)** | File keystore dan `key.properties` tidak pernah masuk ke riwayat git. |
-| Password keystore (`JedaMindfulLock2026`) | **0 temuan (BERSIH)** | Tidak pernah ter-commit ke riwayat git. |
+| Password keystore | **0 temuan (BERSIH)** | Tidak ditemukan di riwayat git. |
 | `storePassword` | 1 commit (`c0224d0`) | Hanya nama properti `keystoreProperties.getProperty("storePassword")` di `build.gradle.kts` (bukan nilai password). |
 | `android/app/google-services.json` (`AIza...`) | **Ditemukan** di commit `2394ba4` *(masih terlacak di `main`)* | Berisi Firebase Android Client API Key & OAuth Client ID. Di Android, nilai ini adalah identifier klien publik (bukan secret server), namun disarankan membatasi API Key berdasarkan Package Name + SHA-1 di Google Cloud Console. |
 | `googleServerClientId` (`*.apps.googleusercontent.com`) | **Ditemukan** di commit `2394ba4` (`lib/core/constants/api_constants.dart`) | Public OAuth 2.0 Web Client ID untuk `google_sign_in` (bukan client secret). |
