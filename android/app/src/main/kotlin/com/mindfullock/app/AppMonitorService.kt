@@ -196,17 +196,34 @@ class AppMonitorService : Service() {
 
     private fun startQuotaAndPermissionLoop() {
         scope.launch {
+            var lastTrackedPkg = ""
+            var lastTickElapsedMs = 0L
+
             while (isActive) {
                 try {
                     TamperingGuard.tick(this@AppMonitorService)
 
+                    val nowElapsed = SystemClock.elapsedRealtime()
                     val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                     val screenOn = pm?.isInteractive ?: true
                     val activePkg = currentForegroundPackage
+                    val isTargetForeground = activePkg.isNotEmpty() &&
+                        !LauncherHelper.isLauncher(this@AppMonitorService, activePkg) &&
+                        !BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)
 
-                    if (screenOn && activePkg.isNotEmpty() && !LauncherHelper.isLauncher(this@AppMonitorService, activePkg)) {
-                        if (!BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)) {
-                            BlockRulesManager.incrementQuotaUsage(activePkg, 1, this@AppMonitorService)
+                    if (!screenOn || !isTargetForeground || activePkg != lastTrackedPkg) {
+                        lastTrackedPkg = if (screenOn && isTargetForeground) activePkg else ""
+                        lastTickElapsedMs = if (screenOn && isTargetForeground) nowElapsed else 0L
+                    } else {
+                        val elapsedSec = QuotaTracker.calculateElapsedSeconds(
+                            lastTickElapsedMs = lastTickElapsedMs,
+                            nowElapsedMs = nowElapsed,
+                            isScreenOn = screenOn,
+                            isTargetForeground = isTargetForeground
+                        )
+                        if (elapsedSec > 0) {
+                            lastTickElapsedMs = nowElapsed
+                            BlockRulesManager.incrementQuotaUsage(activePkg, elapsedSec, this@AppMonitorService)
                             // Re-check immediately in case this tick exhausted the daily quota
                             if (BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)) {
                                 handleForegroundPackage(activePkg)
