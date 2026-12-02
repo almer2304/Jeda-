@@ -95,7 +95,7 @@ D:/Jeda/
 3. Buka **Jeda** dan ikuti **Wizard Izin Bertingkat**:
    * **Level 1 (Wajib, < 1 menit):** Aktifkan 3 izin inti (**Akses Penggunaan**, **Tampil di Atas Aplikasi Lain**, dan **Notifikasi**). Status tiap izin otomatis diperbarui begitu Anda kembali dari layar Pengaturan.
    * **Level 2 (Opsional):** Pengecualian Baterai & panduan Autostart per vendor (Xiaomi, Oppo/Realme, Vivo, Samsung, Transsion). Boleh dilewati.
-   * **Level 3 (Opt-in per fitur):** Mode Bodyguard (Device Admin), Mode Presisi (Accessibility), dan Blokir Situs (VPN Lokal) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
+   * **Level 3 (Opt-in per fitur):** Mode Bodyguard (Device Admin) dan Mode Presisi (Accessibility) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
 
 ### 2. Mode Demo (Khusus Juri / Evaluasi)
 Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji aplikasi (tanpa tombol rahasia yang bisa membypass kunci nyata):
