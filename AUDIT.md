@@ -14,6 +14,7 @@ Dokumen ini mencatat kondisi awal kode sumber `D:\Jeda` sebelum refactor T0–T1
 | **Deteksi ganda (dual-active)** | `AppMonitorService` (polling 300 ms) dan `JedaAccessibilityService` (event + loop 1000 ms) berjalan bersamaan. | Strategy pattern (`ForegroundDetector` + `DetectorSelector`): hanya satu detektor aktif (default `UsageStatsDetector` 400 ms saat layar menyala & ada aturan aktif, atau `AccessibilityDetector` bila diaktifkan). |
 | **Izin yang dihapus** | Manifest memuat `QUERY_ALL_PACKAGES`, `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`, dan `WAKE_LOCK`. | `QUERY_ALL_PACKAGES` diganti `<queries>`; `USE_EXACT_ALARM` & `SCHEDULE_EXACT_ALARM` dihapus (watchdog tidak eksak); `WAKE_LOCK` dihapus (tidak pernah dipakai). |
 | **Mode Demo (Juri)** | Belum ada → sempat memakai ketuk 5x. | Toggle eksplisit di Pengaturan, hanya bisa dinyalakan saat tidak ada kunci aktif, banner permanen `MODE DEMO`, kunci demo terisolasi (`isDemo`), dan tidak mempengaruhi kunci non-demo. |
+| **Filter DNS (`DnsFilterService`)** | Toggle aktif di Pengaturan, meneruskan DNS ke pihak ketiga CleanBrowsing, `loadBlockedDomains()` tidak terpakai. | **Ditunda (disembunyikan dari UI Pengaturan):** kode tetap ada, namun toggle disembunyikan karena query DNS dikirim ke pihak ketiga (CleanBrowsing) dan tidak memblokir situs pilihan pengguna. |
 
 ---
 

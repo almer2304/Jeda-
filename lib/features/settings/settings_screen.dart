@@ -21,6 +21,10 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  // Deferred feature flag: DNS filter forwards queries to third-party CleanBrowsing
+  // and does not yet enforce user-chosen domains; hidden from UI until local filtering is built.
+  static const bool _showDnsFilterFeature = false;
+
   bool _isVpnEnabled = false;
   bool _isDemoMode = false;
   bool _isCloudRuleSyncEnabled = false;
@@ -327,6 +331,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
 
+          if (_showDnsFilterFeature) ...[
           const SizedBox(height: 24),
           _buildSectionHeader('Blokir Situs (Opsional • VPN Lokal)'),
           JedaCard(
@@ -431,6 +436,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
+          ],
 
           const SizedBox(height: 24),
           _buildSectionHeader('Mode Demo (Evaluasi)'),
