@@ -23,7 +23,6 @@ Jeda menerapkan prinsip **least privilege** dengan 3 tingkatan izin:
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE` | **Otomatis (Manifest)** | Menjalankan `AppMonitorService` secara transparan di latar belakang dengan subtype `on_device_app_blocker_and_screen_time_monitor`. | Otomatis saat instal | — | `WorkManager` saja memiliki interval minimum 15 menit sehingga tidak bisa mendeteksi pembukaan aplikasi secara real-time. |
 | `RECEIVE_BOOT_COMPLETED` | **Otomatis (Manifest)** | Memulihkan aturan kunci aktif setelah perangkat di-*restart* (`BootReceiver`). | Otomatis saat instal | — | Tanpa ini, pengguna cukup me-restart HP untuk membatalkan semua kunci aktif. |
 | `VIBRATE` | **Otomatis (Manifest)** | Umpan balik getar ringan pada notifikasi peringatan keamanan. | Otomatis saat instal | — | Opsional, izin normal tanpa risiko privasi. |
-| `WAKE_LOCK` | **Otomatis (Manifest)** | Izin standar sistem; **tidak pernah ditahan terus-menerus** (tidak ada pemanggilan `PowerManager.newWakeLock()` di kode; polling berhenti otomatis saat layar mati). | Otomatis saat instal | — | `UsageStatsDetector` menghentikan loop saat `ACTION_SCREEN_OFF`. |
 | `ACCESS_NETWORK_STATE` | **Otomatis (Manifest)** | Mendeteksi konflik VPN lain (`TRANSPORT_VPN`) dan status Private DNS (`isPrivateDnsActive`) sebelum mengaktifkan modul opsional Blokir Situs. | Otomatis saat instal | — | Diperlukan oleh `ConnectivityManager.getActiveNetwork()`. |
 | `INTERNET` | **Otomatis (Manifest)** | Hanya untuk fitur opsional tab **Komunitas** (login akun, leaderboard, tantangan teman). Ketiga mode kunci inti bekerja **100% offline**. | Otomatis saat instal | Mode pesawat/offline: semua kunci tetap berjalan penuh; tab Komunitas menampilkan pesan ramah offline. | Tidak ada alternatif untuk fitur komunitas cloud. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | **Level 2 (Opsional)** | Mencegah OS/vendor mematikan `AppMonitorService` saat idle. | Wizard Onboarding (Level 2) / Pengaturan | **Tidak memblokir.** Aplikasi tetap berjalan penuh; watchdog tidak eksak (`setAndAllowWhileIdle` + `JobScheduler` 15 menit) akan menghidupkan ulang service dengan toleransi beberapa menit jika dimatikan sistem. | Untuk build APK lomba digunakan dialog langsung (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) demi UX juri; untuk rilis Play Store ditandai agar memakai `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`. |
@@ -37,6 +36,7 @@ Jeda menerapkan prinsip **least privilege** dengan 3 tingkatan izin:
 
 1. **`QUERY_ALL_PACKAGES` → Dihapus**, diganti `<queries>` deklaratif (`ACTION_MAIN` + `CATEGORY_LAUNCHER`, `CATEGORY_HOME`, `SETTINGS`, `ACTION_DELETE`).
 2. **`USE_EXACT_ALARM` & `SCHEDULE_EXACT_ALARM` → Dihapus**, diganti evaluasi jadwal langsung di loop `AppMonitorService` + watchdog tidak eksak (`setAndAllowWhileIdle` & `JobScheduler` 15 menit).
+3. **`WAKE_LOCK` → Dihapus**, karena tidak pernah digunakan (`PowerManager.newWakeLock()` tidak dipakai di codebase).
 
 ---
 
