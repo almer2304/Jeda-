@@ -47,4 +47,5 @@ app.*.map.json
 # Keystore & Signing
 *.jks
 *.keystore
+*.apk
 **/android/key.properties
