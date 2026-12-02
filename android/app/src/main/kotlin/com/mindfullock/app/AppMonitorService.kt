@@ -10,9 +10,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.mindfullock.app.detector.DetectorSelector
@@ -140,6 +143,7 @@ class AppMonitorService : Service() {
         currentForegroundPackage = foregroundApp
 
         // Evaluate cached rules (direct, scheduled, quota) + dynamic strict mode guard
+        val evalStartMs = SystemClock.elapsedRealtime()
         val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this) ||
             StrictModeGuard.shouldBlockSystemPackage(this, foregroundApp)
         if (isBlocked) {
@@ -147,6 +151,11 @@ class AppMonitorService : Service() {
             val debounced = (now - lastOverlayTriggerTime) < 300L && overlayManager.lastBlockedPackageName == foregroundApp
             if (!alreadyShowingForPkg && !debounced && !overlayManager.isExitingBlockedApp(foregroundApp)) {
                 lastOverlayTriggerTime = now
+                if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    val detectorName = if (detectorSelector.isUsingAccessibility()) "Accessibility" else "UsageStats"
+                    val evalMs = SystemClock.elapsedRealtime() - evalStartMs
+                    Log.d("JedaLatency", "detected pkg=$foregroundApp detector=$detectorName evalMs=$evalMs ts=$now")
+                }
                 overlayManager.showOverlay(foregroundApp)
                 sendUserToHome()
 

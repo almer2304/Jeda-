@@ -5,13 +5,16 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
@@ -121,6 +124,7 @@ class OverlayManager private constructor(context: Context) {
 
         lastBlockedPackageName = packageName
         lastOverlayShownTime = System.currentTimeMillis()
+        val overlayStartMs = SystemClock.elapsedRealtime()
 
         val ruleInfo = BlockRulesManager.getRuleForPackage(packageName)
         val isQuota = ruleInfo?.optBoolean("isQuota", false) ?: false
@@ -386,6 +390,10 @@ class OverlayManager private constructor(context: Context) {
             windowManager.addView(overlayView, windowLayoutParams)
             isOverlayShowing = true
             lastOverlayShownTime = System.currentTimeMillis()
+            if ((appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                val renderMs = SystemClock.elapsedRealtime() - overlayStartMs
+                Log.d("JedaLatency", "overlayShown pkg=$packageName renderMs=$renderMs ts=$lastOverlayShownTime")
+            }
 
             if (didIncrementAttempt && dailyCount >= 5) {
                 showToleranceExceededHeadsUpNotification(packageName, appLabel, dailyCount)
