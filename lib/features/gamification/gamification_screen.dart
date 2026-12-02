@@ -1621,9 +1621,11 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
                             color: JedaColors.surfaceSecondary,
                             borderRadius: JedaRadii.borderR12,
                           ),
-                          child: const Center(
+                          child: Center(
                             child: Text(
-                              'Pengguna ini belum memiliki aplikasi yang sedang dikunci saat ini.',
+                              (profile['active_locks_count'] as int? ?? 0) > 0
+                                  ? 'Detail aplikasi terkunci dijaga privasinya (${profile['active_locks_count']} kunci aktif).'
+                                  : 'Pengguna ini belum memiliki aplikasi yang sedang dikunci saat ini.',
                               textAlign: TextAlign.center,
                               style: JedaTypography.bodySecondary,
                             ),

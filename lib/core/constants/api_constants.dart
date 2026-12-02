@@ -12,6 +12,7 @@ class ApiConstants {
   static const String login = '/auth/login';
   static const String loginGoogle = '/auth/google';
   static const String me = '/auth/me';
+  static const String logout = '/auth/logout';
 
   // Users endpoints
   static const String updateProfile = '/users/me';

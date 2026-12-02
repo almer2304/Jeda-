@@ -11,6 +11,11 @@ class AuthNotifier extends StateNotifier<AsyncValue<UserModel?>> {
   final ApiService _apiService;
 
   AuthNotifier(this._apiService) : super(const AsyncValue.loading()) {
+    _apiService.onUnauthorized = () {
+      if (mounted) {
+        state = const AsyncValue.data(null);
+      }
+    };
     checkCurrentUser();
   }
 
@@ -73,7 +78,7 @@ class AuthNotifier extends StateNotifier<AsyncValue<UserModel?>> {
   }
 
   Future<void> logout() async {
-    await _apiService.clearToken();
+    await _apiService.logout();
     try {
       final GoogleSignIn googleSignIn = GoogleSignIn();
       await googleSignIn.signOut();

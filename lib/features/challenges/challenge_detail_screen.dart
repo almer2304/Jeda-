@@ -525,8 +525,8 @@ class _ChallengeDetailScreenState extends ConsumerState<ChallengeDetailScreen> {
                               const SizedBox(height: 14),
                             ],
 
-                            // Join Action (Public)
-                            if ((myParticipant == null || myParticipant.status == 'none' || myParticipant.userId.isEmpty) && _challenge!.status == 'active' && !isCompleted) ...[
+                            // Join Action (Global Public Challenges Only)
+                            if (_challenge!.challengeType == 'global' && (myParticipant == null || myParticipant.status == 'none' || myParticipant.userId.isEmpty) && _challenge!.status == 'active' && !isCompleted) ...[
                               JedaButton(
                                 label: 'Ikuti Tantangan Komunitas Ini',
                                 icon: Icons.group_add_outlined,

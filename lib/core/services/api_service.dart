@@ -15,6 +15,10 @@ class ApiService {
   final _secureStorage = const FlutterSecureStorage();
   static const String _tokenKey = 'jeda_jwt_token';
 
+  /// Optional callback invoked when any authenticated request returns 401
+  /// (expired JWT or revoked token_version) so AuthNotifier resets cleanly.
+  VoidCallback? onUnauthorized;
+
   ApiService() {
     _dio = Dio(
       BaseOptions(
@@ -38,8 +42,13 @@ class ApiService {
           }
           return handler.next(options);
         },
-        onError: (DioException error, handler) {
-          // Log or handle errors globally if needed
+        onError: (DioException error, handler) async {
+          if (error.response?.statusCode == 401 &&
+              !error.requestOptions.path.contains(ApiConstants.login) &&
+              !error.requestOptions.path.contains(ApiConstants.loginGoogle)) {
+            await clearToken();
+            onUnauthorized?.call();
+          }
           return handler.next(error);
         },
       ),
@@ -62,6 +71,20 @@ class ApiService {
   Future<bool> isLoggedIn() async {
     final token = await getToken();
     return token != null && token.isNotEmpty;
+  }
+
+  /// Calls POST /auth/logout to revoke server-side JWT (increment token_version),
+  /// then clears local secure token regardless of network availability.
+  Future<void> logout() async {
+    try {
+      if (await isLoggedIn()) {
+        await _dio.post(ApiConstants.logout);
+      }
+    } catch (_) {
+      // Offline-safe: still clear local token
+    } finally {
+      await clearToken();
+    }
   }
 
   // =========================================================================
