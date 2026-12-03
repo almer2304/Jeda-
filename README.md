@@ -87,10 +87,10 @@ D:/Jeda/
 ## 🚀 Cara Instal dan Setup (Untuk Juri & Pengguna)
 
 ### 1. Instalasi Cepat via APK (GitHub Releases)
-1. Unduh file APK rilis universal (`jeda.apk`, **53.9 MB** — mendukung `arm64-v8a`, `armeabi-v7a`, & `x86_64`):
+1. Unduh file APK rilis universal (`jeda.apk`, **53.4 MB** — mendukung `arm64-v8a`, `armeabi-v7a`, & `x86_64`):
    * **Tautan Unduh (GitHub Releases):** `https://github.com/almer2304/Jeda-/releases/latest/download/jeda.apk`
-   * **Build Source Commit:** `28c70b4`
-   * **SHA-256 (`jeda.apk`):** `2028353cc782cd189d2ad4c6d3f935dc7969fdc3a53e372484d42345fddc331b`
+   * **Build Source Commit:** `891d685`
+   * **SHA-256 (`jeda.apk`):** `8a87a3e4d9be3bac6836d534734d93c176d171f67d6eee2a2c73e796cd2381f3`
 2. Pasang APK di perangkat Android 8.0+ (API 26+). *(Catatan migrasi: penguji yang memakai build lama dengan izin Administrator Perangkat aktif harus menonaktifkannya lewat Pengaturan Android terlebih dahulu sebelum memperbarui.)*
 3. Buka **Jeda** dan ikuti **Wizard Izin Bertingkat**:
    * **Level 1 (Wajib, < 1 menit):** Aktifkan 3 izin inti (**Akses Penggunaan**, **Tampil di Atas Aplikasi Lain**, dan **Notifikasi**). Status tiap izin otomatis diperbarui begitu Anda kembali dari layar Pengaturan.
