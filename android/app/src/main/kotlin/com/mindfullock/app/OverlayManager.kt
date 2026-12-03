@@ -267,7 +267,6 @@ class OverlayManager private constructor(context: Context) {
                 setOnClickListener {
                     notifyHomeClicked()
                     UsageStatsHelper.resetCache()
-                    JedaAccessibilityService.clearBlockedState()
 
                     val sentHome = JedaAccessibilityService.sendUserToHome()
                     if (!sentHome) {
@@ -509,7 +508,6 @@ class OverlayManager private constructor(context: Context) {
 
     private fun hideOverlayInternal() {
         try {
-            JedaAccessibilityService.clearBlockedState()
             pendingHomeHideRunnable?.let {
                 mainHandler.removeCallbacks(it)
                 pendingHomeHideRunnable = null

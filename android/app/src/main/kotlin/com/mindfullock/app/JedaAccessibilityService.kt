@@ -31,10 +31,6 @@ class JedaAccessibilityService : AccessibilityService() {
             return activeService?.performGlobalAction(GLOBAL_ACTION_HOME) ?: false
         }
 
-        fun clearBlockedState() {
-            // Kept for backward compatibility with OverlayManager
-        }
-
         /**
          * Dynamically restricts AccessibilityService events to the currently tracked
          * packages (and Settings/installer packages if strict mode is active).

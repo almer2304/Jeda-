@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/lock_entry.dart';
-import '../models/blocked_domain.dart';
 import '../models/quota_entry.dart';
 
 final storageServiceProvider = Provider<StorageService>((ref) {
@@ -14,18 +13,15 @@ final demoModeProvider = StateProvider<bool>((ref) {
 
 class StorageService {
   static const String _lockBoxName = 'lock_entries';
-  static const String _domainBoxName = 'blocked_domains';
   static const String _statsBoxName = 'user_stats';
   static const String _quotaBoxName = 'quota_entries';
 
   late Box<LockEntry> _lockBox;
-  late Box<BlockedDomain> _domainBox;
   late Box _statsBox;
   late Box<QuotaEntry> _quotaBox;
 
   Future<void> init() async {
     _lockBox = await Hive.openBox<LockEntry>(_lockBoxName);
-    _domainBox = await Hive.openBox<BlockedDomain>(_domainBoxName);
     _statsBox = await Hive.openBox(_statsBoxName);
     _quotaBox = await Hive.openBox<QuotaEntry>(_quotaBoxName);
   }
@@ -232,22 +228,6 @@ class StorageService {
     }
 
     return rules;
-  }
-
-  Future<void> addBlockedDomain(BlockedDomain domain) async {
-    await _domainBox.put(domain.id, domain);
-  }
-
-  Future<void> toggleDomain(String id, bool enabled) async {
-    final domain = _domainBox.get(id);
-    if (domain != null) {
-      domain.isEnabled = enabled;
-      await _domainBox.put(id, domain);
-    }
-  }
-
-  Future<List<BlockedDomain>> getAllDomains() async {
-    return _domainBox.values.toList();
   }
 
   Future<void> incrementHoursSaved(int hours) async {

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'core/models/lock_entry.dart';
-import 'core/models/blocked_domain.dart';
 import 'core/models/quota_entry.dart';
 import 'core/theme/jeda_theme.dart';
 import 'core/theme/jeda_colors.dart';
@@ -61,9 +60,8 @@ void main() async {
   // Initialize Hive for local storage
   await Hive.initFlutter();
   
-  // Register Adapters
+  // Register Adapters (NOTE: Hive typeId 1 was legacy BlockedDomain — retired, DO NOT REUSE)
   Hive.registerAdapter(LockEntryAdapter());
-  Hive.registerAdapter(BlockedDomainAdapter());
   Hive.registerAdapter(QuotaEntryAdapter());
 
   // Initialize Storage Service
