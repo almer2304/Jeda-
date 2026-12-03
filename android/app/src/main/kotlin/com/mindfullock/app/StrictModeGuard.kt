@@ -8,6 +8,39 @@ import android.os.Build
 import android.provider.Settings
 
 /**
+ * Pure, framework-free decision logic for Kunci Ketat (StrictModeGuard).
+ * Easily unit-tested without Android mocks.
+ */
+object StrictModePolicy {
+    data class RuleSummary(
+        val isDemo: Boolean,
+        val isQuota: Boolean,
+        val isScheduled: Boolean,
+        val isCurrentlyBlocked: Boolean
+    )
+
+    /**
+     * Kunci Ketat is active ONLY when at least one real (non-demo) direct lock (detox penuh)
+     * is currently blocking. Demo rules, schedules, and quotas never trigger Kunci Ketat.
+     */
+    fun isStrictModeActive(rules: List<RuleSummary>): Boolean {
+        return rules.any { !it.isDemo && !it.isQuota && !it.isScheduled && it.isCurrentlyBlocked }
+    }
+
+    /**
+     * Returns true iff Kunci Ketat is active and [packageName] is in the protected system set.
+     */
+    fun shouldBlockPackage(
+        packageName: String,
+        isStrictActive: Boolean,
+        protectedPackages: Set<String>
+    ): Boolean {
+        if (!isStrictActive || packageName.isEmpty()) return false
+        return protectedPackages.contains(packageName)
+    }
+}
+
+/**
  * Dynamic anti-bypass guard for strict focus sessions (Kunci Ketat / detox penuh).
  * Works WITHOUT AccessibilityService by dynamically resolving the vendor-specific
  * Settings and package uninstaller activities via PackageManager.
@@ -67,7 +100,10 @@ object StrictModeGuard {
      * Returns true if [packageName] should be blocked as an anti-bypass target right now.
      */
     fun shouldBlockSystemPackage(context: Context, packageName: String): Boolean {
-        if (!isStrictModeActive(context)) return false
-        return getProtectedSystemPackages(context).contains(packageName)
+        return StrictModePolicy.shouldBlockPackage(
+            packageName = packageName,
+            isStrictActive = isStrictModeActive(context),
+            protectedPackages = getProtectedSystemPackages(context)
+        )
     }
 }

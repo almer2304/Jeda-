@@ -170,14 +170,49 @@ object BlockRulesManager {
     }
 
     @Synchronized
+    fun serializeRulesJson(): String {
+        return JSONArray(blockedRules).toString()
+    }
+
+    @Synchronized
     fun updateRules(jsonString: String) {
         try {
+            // Snapshot existing native quota usage so same-day updates never regress usedTodaySeconds
+            val existingQuotas = HashMap<String, Pair<Int, String>>()
+            for (existing in blockedRules) {
+                if (existing.optBoolean("isQuota", false)) {
+                    val key = existing.optString("quotaId").ifEmpty { existing.optString("packageName") }
+                    if (key.isNotEmpty()) {
+                        val used = existing.optInt("usedTodaySeconds", 0)
+                        val resetDate = existing.optString("lastResetDate", "")
+                        val prev = existingQuotas[key]
+                        if (prev == null || used > prev.first) {
+                            existingQuotas[key] = Pair(used, resetDate)
+                        }
+                    }
+                }
+            }
+
             val array = JSONArray(jsonString)
             blockedRules.clear()
             for (i in 0 until array.length()) {
-                blockedRules.add(array.getJSONObject(i))
+                val obj = array.getJSONObject(i)
+                if (obj.optBoolean("isQuota", false)) {
+                    val key = obj.optString("quotaId").ifEmpty { obj.optString("packageName") }
+                    val nativeSnap = existingQuotas[key]
+                    if (nativeSnap != null) {
+                        val merged = QuotaTracker.mergeUsedTodaySeconds(
+                            nativeUsedSeconds = nativeSnap.first,
+                            incomingUsedSeconds = obj.optInt("usedTodaySeconds", 0),
+                            nativeResetDate = nativeSnap.second,
+                            incomingResetDate = obj.optString("lastResetDate", "")
+                        )
+                        obj.put("usedTodaySeconds", merged)
+                    }
+                }
+                blockedRules.add(obj)
             }
-            lastLoadedJson = jsonString
+            lastLoadedJson = serializeRulesJson()
             isCacheInitialized = true
             checkAndResetDailyQuotas(null)
         } catch (e: Exception) {

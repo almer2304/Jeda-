@@ -150,8 +150,9 @@ class MainActivity : FlutterActivity() {
                             }
                             val jsonString = jsonArray.toString()
                             BlockRulesManager.updateRules(jsonString)
-                            BlockRulesManager.saveBlockedRulesJson(this, jsonString)
-                            intent.putExtra("blocked_packages", jsonString)
+                            val mergedJson = BlockRulesManager.serializeRulesJson()
+                            BlockRulesManager.saveBlockedRulesJson(this, mergedJson)
+                            intent.putExtra("blocked_packages", mergedJson)
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             startForegroundService(intent)
@@ -189,10 +190,11 @@ class MainActivity : FlutterActivity() {
                             }
                             val jsonString = jsonArray.toString()
                             BlockRulesManager.updateRules(jsonString)
-                            BlockRulesManager.saveBlockedRulesJson(this, jsonString)
+                            val mergedJson = BlockRulesManager.serializeRulesJson()
+                            BlockRulesManager.saveBlockedRulesJson(this, mergedJson)
 
                             val intent = Intent("UPDATE_BLOCKED_LIST")
-                            intent.putExtra("blocked_packages", jsonString)
+                            intent.putExtra("blocked_packages", mergedJson)
                             LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
                             BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
                         }
