@@ -222,7 +222,15 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "openUsageSettings" -> {
-                        startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        try {
+                            val perAppIntent = Intent(
+                                Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                                android.net.Uri.parse("package:$packageName")
+                            )
+                            startActivity(perAppIntent)
+                        } catch (_: Exception) {
+                            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        }
                         result.success(null)
                     }
                     "checkOverlayPermission" -> {

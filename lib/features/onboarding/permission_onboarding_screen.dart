@@ -79,6 +79,37 @@ class _PermissionOnboardingScreenState
     super.dispose();
   }
 
+  Future<void> _openWithListGuidance(String type, String label) async {
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Aktifkan $label', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        content: const Text(
+          "Cari 'Jeda' di daftar, lalu aktifkan.\n\nSetelah aktif, tekan tombol Kembali untuk melanjutkan.",
+          style: TextStyle(fontSize: 14, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4A6B3D),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Buka Pengaturan'),
+          ),
+        ],
+      ),
+    );
+    if (proceed == true) {
+      await ref.read(nativeBridgeServiceProvider).openSettingsFor(type);
+    }
+  }
+
   Future<void> _finishOnboarding() async {
     _pollingTimer?.cancel();
     final storage = ref.read(storageServiceProvider);
@@ -177,10 +208,8 @@ class _PermissionOnboardingScreenState
                     why: 'Mengetahui aplikasi mana yang sedang dibuka dan berapa lama.',
                     whatWeDo: 'Memproses deteksi dan kuota harian secara lokal di HP-mu.',
                     whatWeDont: 'Tidak mengirim riwayat pemakaian atau daftar semua aplikasimu ke server.',
-                    hint: 'Cari "Jeda" pada daftar, lalu aktifkan sakelar Akses Penggunaan.',
-                    onAction: () => ref
-                        .read(nativeBridgeServiceProvider)
-                        .openSettingsFor('usage'),
+                    hint: "Cari 'Jeda' di daftar, lalu aktifkan.",
+                    onAction: () => _openWithListGuidance('usage', 'Akses Penggunaan'),
                   ),
                   const SizedBox(height: 12),
                   _buildPermissionCard(
@@ -190,10 +219,8 @@ class _PermissionOnboardingScreenState
                     why: 'Memunculkan layar jeda bernapas di atas aplikasi terkunci.',
                     whatWeDo: 'Menampilkan layar jeda saat aplikasi yang kamu pilih dibuka.',
                     whatWeDont: 'Tidak membaca isi layar, teks, atau sandi aplikasi lain.',
-                    hint: 'Aktifkan sakelar "Izinkan tampilan di atas aplikasi lain" untuk Jeda.',
-                    onAction: () => ref
-                        .read(nativeBridgeServiceProvider)
-                        .openSettingsFor('overlay'),
+                    hint: "Cari 'Jeda' di daftar, lalu aktifkan.",
+                    onAction: () => _openWithListGuidance('overlay', 'Tampil di Atas Aplikasi Lain'),
                   ),
                   const SizedBox(height: 12),
                   _buildPermissionCard(
