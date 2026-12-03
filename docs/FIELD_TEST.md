@@ -1,0 +1,36 @@
+# FIELD_TEST.md — Log & Kerangka Uji Lapangan Jeda
+
+Dokumen ini digunakan untuk mencatat pengujian lapangan pada perangkat Android fisik untuk build baru (pasca T12 + Sprint 0, tanpa Device Admin dan tanpa trik keep-alive Transsion).
+
+> **Catatan:** Uji lapangan sebelumnya dilakukan pada build lama (masih Accessibility, Device Admin, dan trik Transsion) di **itel S23** dan **Samsung S23 Ultra**, sehingga hasilnya belum berlaku untuk build baru.
+
+---
+
+## 1. Perilaku yang Diharapkan per Vendor (Onboarding URI `package:com.mindfullock.app`)
+
+| Vendor / ROM | `ACTION_USAGE_ACCESS_SETTINGS` + `package:` URI | `ACTION_MANAGE_OVERLAY_PERMISSION` + `package:` URI | Catatan Stabilitas Latar Belakang |
+|---|---|---|---|
+| **Samsung (One UI 5–7)** | Umumnya mengabaikan URI dan membuka **daftar semua aplikasi** (dialog *"Cari 'Jeda' di daftar, lalu aktifkan"* membantu pengguna). | Umumnya membuka daftar atau langsung ke halaman Jeda tergantung versi One UI. | Relatif stabil jika Jeda dimasukkan ke *Never sleeping apps* / baterai *Unrestricted*. |
+| **Transsion (HiOS / XOS / itelOS)** | Membuka **daftar aplikasi** (terkadang butuh scroll manual mencari Jeda). | Biasanya membuka langsung halaman Jeda atau daftar overlay. | **Risiko tertinggi** (Griffin / Smart Manager agresif membunuh service setelah swipe recents atau layar mati lama). Wajib aktifkan Autostart + Unrestricted Battery. |
+| **Xiaomi (MIUI / HyperOS)** | Membuka **daftar aplikasi**; beberapa versi menampilkan hitung mundur 10 detik untuk izin sensitif. | Membuka halaman Jeda atau daftar; kadang perlu izin tambahan *Display pop-up windows while running in the background*. | Wajib aktifkan **Autostart** dan setel Battery Saver ke **No restrictions**. |
+| **Oppo / Realme (ColorOS / Realme UI)** | Membuka **daftar aplikasi**. | Umumnya membuka langsung halaman Jeda atau daftar overlay. | Wajib aktifkan **Allow background activity** & **Allow auto-launch** di App Info → Battery usage. |
+
+---
+
+## 2. Checklist Khusus Perangkat Transsion (itel / Infinix / Tecno)
+
+Jalankan setelah mengaktifkan Level 1 + Level 2 (Unrestricted Battery + Autostart di Phone Master / Smart Manager):
+
+- [ ] **Geser dari Recents (Task Swipe):** Buka Jeda → pastikan ada ≥1 kunci aktif → geser Jeda keluar dari daftar *Recent Apps* → tunggu 30 detik → buka aplikasi terkunci. **Harapan:** `AppMonitorService` pulih (via `onTaskRemoved` / `BootReceiver` / `JedaKeepAliveJobService`) dan overlay muncul.
+- [ ] **Tunggu 2–3 Jam (Idle / Doze):** Biarkan HP tidak dipakai 2–3 jam (layar mati) dengan ≥1 kunci aktif → nyalakan layar → buka aplikasi terkunci. **Harapan:** overlay muncul tanpa perlu membuka Jeda dulu.
+- [ ] **Reboot Perangkat:** Restart HP → buka kunci layar → tunggu 30 detik → buka aplikasi terkunci. **Harapan:** `BootReceiver` memulihkan `AppMonitorService` otomatis dan overlay muncul.
+- [ ] **Layar Mati Lama & Baterai:** Jalankan `.\docs\measure_battery.ps1 -Mode reset` sebelum tidur/idle 2–3 jam, lalu `.\docs\measure_battery.ps1 -Mode collect` setelahnya. **Harapan:** konsumsi baterai Jeda rendah (< 2%/jam), tidak ada wake lock terus-menerus saat layar mati.
+
+---
+
+## 3. Tabel Pencatatan Uji Lapangan
+
+| Tanggal | Durasi | Perangkat | Versi Android / ROM | Build / Commit | Skenario | Hasil (Lulus/Gagal) | Temuan & Catatan |
+|---|---|---|---|---|---|---|---|
+| `YYYY-MM-DD` | `__ jam` | `Contoh: Samsung S23 Ultra` | `Android 14 / One UI 6.1` | `<commit>` | `S0 / Transsion / Kuota` | `___` | `___` |
+| `YYYY-MM-DD` | `__ jam` | `Contoh: itel S23` | `Android 12 / itelOS` | `<commit>` | `Transsion Checklist` | `___` | `___` |
