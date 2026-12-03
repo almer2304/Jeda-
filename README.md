@@ -17,7 +17,7 @@ Sebagian besar aplikasi *app blocker* konvensional bertindak seperti sipir penja
 1. **Mindful Friction**: Memberikan ruang jeda sadar (napas, refleksi singkat) sebelum Anda membuka aplikasi adiktif, bukan sekadar memblokir secara agresif.
 2. **Offline-First by Design**: Seluruh fungsi krusial (penguncian, batas waktu layar, jadwal, dan edukasi) berjalan 100% lokal di perangkat tanpa memerlukan koneksi internet.
 3. **Komunitas Positif**: Papan peringkat ramah, tantangan fokus bersama teman, dan lencana pencapaian untuk merayakan kebiasaan digital yang sehat.
-4. **Bodyguard Protection**: Perlindungan tingkat sistem terhadap uninstall impulsif atau bypass paksa.
+4. **Kunci Ketat (Friksi & Akuntabilitas)**: Menahan akses Pengaturan sistem selama sesi Detox Penuh aktif dan memberi peringatan lokal jika izin inti dicabut, tanpa menggunakan izin Administrator Perangkat.
 
 ---
 
@@ -51,7 +51,7 @@ Sebagian besar aplikasi *app blocker* konvensional bertindak seperti sipir penja
 ```
 D:/Jeda/
 ├── android/                         # Layer Native Android (Kotlin/Java)
-│   ├── app/src/main/kotlin/         # AccessibilityService, DeviceAdminReceiver, OverlayWindow
+│   ├── app/src/main/kotlin/         # AppMonitorService, UsageStatsDetector, OverlayManager, StrictModeGuard
 │   └── app/build.gradle             # Konfigurasi SDK & Build
 ├── lib/
 │   ├── core/                        # Core Layer (Shared Across Features)
@@ -65,7 +65,7 @@ D:/Jeda/
 │   │   ├── lock_manager/            # Tambah Kunci, Tambah Kuota, Pemilihan Aplikasi
 │   │   ├── gamification/            # Peringkat, Teman, Tantangan, Lencana
 │   │   ├── education/               # Artikel Edukasi & Latihan Napas
-│   │   ├── settings/                # Preferensi, Profil, Anti-Uninstall Bodyguard
+│   │   ├── settings/                # Preferensi, Profil, Izin, & Mode Demo
 │   │   └── onboarding/              # Feature Walkthrough & Panduan Izin
 │   └── main.dart                    # Entry Point & Global Fallback Handling
 └── pubspec.yaml                     # Dependencies & Asset Registry
@@ -91,11 +91,11 @@ D:/Jeda/
    * **Tautan Unduh (GitHub Releases):** `https://github.com/almer2304/Jeda-/releases/latest/download/jeda.apk`
    * **Build Source Commit:** `28c70b4`
    * **SHA-256 (`jeda.apk`):** `2028353cc782cd189d2ad4c6d3f935dc7969fdc3a53e372484d42345fddc331b`
-2. Pasang APK di perangkat Android 8.0+ (API 26+).
+2. Pasang APK di perangkat Android 8.0+ (API 26+). *(Catatan migrasi: penguji yang memakai build lama dengan izin Administrator Perangkat aktif harus menonaktifkannya lewat Pengaturan Android terlebih dahulu sebelum memperbarui.)*
 3. Buka **Jeda** dan ikuti **Wizard Izin Bertingkat**:
    * **Level 1 (Wajib, < 1 menit):** Aktifkan 3 izin inti (**Akses Penggunaan**, **Tampil di Atas Aplikasi Lain**, dan **Notifikasi**). Status tiap izin otomatis diperbarui begitu Anda kembali dari layar Pengaturan.
    * **Level 2 (Opsional):** Pengecualian Baterai & panduan Autostart per vendor (Xiaomi, Oppo/Realme, Vivo, Samsung, Transsion). Boleh dilewati.
-   * **Level 3 (Opt-in per fitur):** Mode Bodyguard (Device Admin) dan Mode Presisi (Accessibility) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
+   * **Level 3 (Opt-in per fitur):** Mode Presisi (Accessibility) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
 
 ### 2. Mode Demo (Khusus Juri / Evaluasi)
 Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji aplikasi (tanpa tombol rahasia yang bisa membypass kunci nyata):
@@ -103,7 +103,7 @@ Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji apli
 2. **Aturan Keamanan Mode Demo:**
    * Hanya dapat dinyalakan saat **tidak ada kunci nyata yang aktif**.
    * Menampilkan banner permanen **`MODE DEMO`** di bagian atas aplikasi selama aktif.
-   * Kunci yang dibuat saat Mode Demo ditandai terpisah: durasi kunci langsung **2 menit**, tanpa strict mode/Device Admin, dan **selalu dapat dibatalkan kapan saja**.
+   * Kunci yang dibuat saat Mode Demo ditandai terpisah: durasi kunci langsung **2 menit**, tanpa Kunci Ketat, dan **selalu dapat dibatalkan kapan saja**.
    * Mematikan Mode Demo **tidak mempengaruhi kunci non-demo**.
 
 ---
@@ -158,7 +158,6 @@ Aplikasi Jeda memerlukan beberapa izin khusus Android untuk menjalankan proteksi
 * `BIND_ACCESSIBILITY_SERVICE`: Mendeteksi peluncuran aplikasi target secara real-time.
 * `PACKAGE_USAGE_STATS`: Membaca agregat durasi layar per aplikasi.
 * `SYSTEM_ALERT_WINDOW`: Menampilkan layar pengingat/jeda di atas aplikasi target.
-* `BIND_DEVICE_ADMIN`: Mencegah uninstall impulsif (*Bodyguard Mode*).
 * `POST_NOTIFICATIONS`: Mengirim pengingat kuota dan tantangan teman.
 
 ---
