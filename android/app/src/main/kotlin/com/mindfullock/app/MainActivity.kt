@@ -4,13 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.provider.Settings.Secure
 import android.text.TextUtils
 import androidx.core.app.NotificationManagerCompat
@@ -26,8 +23,6 @@ import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
-import android.app.ActivityManager
-
 class MainActivity : FlutterActivity() {
     companion object {
         @Volatile
@@ -37,9 +32,8 @@ class MainActivity : FlutterActivity() {
 
     private val METHOD_CHANNEL = "com.mindfullock/control"
     private val EVENT_CHANNEL = "com.mindfullock/app_events"
-    
+
     private var eventSink: EventChannel.EventSink? = null
-    private var isGlobalReceiverRegistered: Boolean = false
 
     private val blockEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -49,10 +43,6 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread {
                         eventSink?.success(packageName)
                     }
-                }
-            } else if (intent?.action == "JEDA_ADMIN_DISABLE_REQUESTED") {
-                runOnUiThread {
-                    eventSink?.success("ADMIN_DISABLE_REQUESTED")
                 }
             } else if (intent?.action == "USE_EMERGENCY_TICKET") {
                 val quotaId = intent.getStringExtra("quota_id") ?: ""
@@ -73,7 +63,6 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        checkAndSendAdminAttempt(intent)
     }
 
     override fun onStart() {
@@ -85,7 +74,6 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         isActivityVisible = true
         OverlayPermissionGuard.tick(this)
-        checkAndSendAdminAttempt(intent)
     }
 
     override fun onStop() {
@@ -93,20 +81,9 @@ class MainActivity : FlutterActivity() {
         super.onStop()
     }
 
-    private fun checkAndSendAdminAttempt(currIntent: Intent?) {
-        if (currIntent?.getStringExtra("action") == "ADMIN_DISABLE_ATTEMPT" ||
-            currIntent?.getStringExtra("route") == "/forced_uninstall_warning") {
-            currIntent.removeExtra("action")
-            currIntent.removeExtra("route")
-            runOnUiThread {
-                eventSink?.success("ADMIN_DISABLE_REQUESTED")
-            }
-        }
-    }
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        
+
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1005)
@@ -115,20 +92,9 @@ class MainActivity : FlutterActivity() {
 
         val filter = IntentFilter()
         filter.addAction("APP_BLOCKED_EVENT")
-        filter.addAction("JEDA_ADMIN_DISABLE_REQUESTED")
         filter.addAction("USE_EMERGENCY_TICKET")
         filter.addAction("QUOTA_USAGE_TICK")
         LocalBroadcastManager.getInstance(this).registerReceiver(blockEventReceiver, filter)
-        // Also register globally for the device admin broadcast with Android 14+ compatibility
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(blockEventReceiver, IntentFilter("JEDA_ADMIN_DISABLE_REQUESTED"), Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(blockEventReceiver, IntentFilter("JEDA_ADMIN_DISABLE_REQUESTED"))
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
 
         // Pre-load rules and ensure AppMonitorService runs if rules are present
         BlockRulesManager.loadRules(this)
@@ -166,8 +132,7 @@ class MainActivity : FlutterActivity() {
                     "startMonitoring" -> {
                         val args = call.arguments as? Map<*, *>
                         val blockedRules = args?.get("blocked_packages") as? List<Map<String, Any>>
-                        val intent = Intent(this, AppMonitorService::class.java).apply {
-                                }
+                        val intent = Intent(this, AppMonitorService::class.java)
                         if (blockedRules != null) {
                             val jsonArray = JSONArray()
                             for (map in blockedRules) {
@@ -390,19 +355,6 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
-                    "checkDeviceAdminPermission" -> {
-                        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-                        val compName = ComponentName(this, JedaDeviceAdminReceiver::class.java)
-                        result.success(dpm.isAdminActive(compName))
-                    }
-                    "requestDeviceAdminPermission" -> {
-                        val compName = ComponentName(this, JedaDeviceAdminReceiver::class.java)
-                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                        intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, compName)
-                        intent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Jeda membutuhkan ini agar tidak mudah dihapus saat Anda sedang terdistraksi.")
-                        startActivity(intent)
-                        result.success(null)
-                    }
                     "checkAccessibilityPermission" -> {
                         var accessibilityEnabled = 0
                         val service = "$packageName/${JedaAccessibilityService::class.java.canonicalName}"
@@ -434,14 +386,6 @@ class MainActivity : FlutterActivity() {
                     "setDemoMode" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         BlockRulesManager.saveDemoModeEnabled(this, enabled)
-                        result.success(null)
-                    }
-                    "removeDeviceAdmin" -> {
-                        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-                        val compName = ComponentName(this, JedaDeviceAdminReceiver::class.java)
-                        if (dpm.isAdminActive(compName)) {
-                            dpm.removeActiveAdmin(compName)
-                        }
                         result.success(null)
                     }
                     "getNativeQuotaUsage" -> {
@@ -485,11 +429,5 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
         super.onDestroy()
         LocalBroadcastManager.getInstance(this).unregisterReceiver(blockEventReceiver)
-        if (isGlobalReceiverRegistered) {
-            try {
-                unregisterReceiver(blockEventReceiver)
-            } catch (_: Exception) {}
-            isGlobalReceiverRegistered = false
-        }
     }
 }

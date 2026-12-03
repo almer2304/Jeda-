@@ -1,7 +1,5 @@
 package com.mindfullock.app
 
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,7 +8,7 @@ import android.os.Build
 import android.provider.Settings
 
 /**
- * Dynamic anti-bypass guard for strict focus sessions (detox penuh / Bodyguard).
+ * Dynamic anti-bypass guard for strict focus sessions (Kunci Ketat / detox penuh).
  * Works WITHOUT AccessibilityService by dynamically resolving the vendor-specific
  * Settings and package uninstaller activities via PackageManager.
  *
@@ -58,21 +56,11 @@ object StrictModeGuard {
     }
 
     /**
-     * Strict mode is active when a real (non-demo) direct lock (detox penuh) is active
-     * OR Bodyguard (Device Admin) is enabled alongside at least one non-demo rule.
+     * Strict mode is active when a real (non-demo) direct lock (Kunci Ketat / detox penuh) is active.
      * Demo rules never trigger strict mode, and toggling Demo Mode cannot bypass real locks.
      */
-    fun isStrictModeActive(context: Context): Boolean {
-        if (BlockRulesManager.hasStrictLockActive()) return true
-        if (!BlockRulesManager.hasNonDemoRules()) return false
-
-        return try {
-            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
-            val compName = ComponentName(context, JedaDeviceAdminReceiver::class.java)
-            dpm?.isAdminActive(compName) == true
-        } catch (_: Exception) {
-            false
-        }
+    fun isStrictModeActive(@Suppress("UNUSED_PARAMETER") context: Context): Boolean {
+        return BlockRulesManager.hasStrictLockActive()
     }
 
     /**
