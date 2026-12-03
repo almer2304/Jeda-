@@ -10,6 +10,25 @@ class NativeBridgeService {
   static const _channel = MethodChannel('com.mindfullock/control');
   static const _eventChannel = EventChannel('com.mindfullock/app_events');
 
+  Future<T?> _invokeSafe<T>(
+    String method, {
+    dynamic arguments,
+    T? fallback,
+  }) async {
+    try {
+      return await _channel.invokeMethod<T>(method, arguments);
+    } on MissingPluginException catch (e) {
+      debugPrint("Missing native handler for '$method': $e");
+      return fallback;
+    } on PlatformException catch (e) {
+      debugPrint("Platform error on '$method': '${e.message}'.");
+      return fallback;
+    } catch (e) {
+      debugPrint("Unexpected error on '$method': '$e'.");
+      return fallback;
+    }
+  }
+
   Future<Uint8List?> getAppIcon(String packageName) async {
     try {
       final dynamic result = await _channel.invokeMethod('getAppIcon', {
@@ -21,6 +40,12 @@ class NativeBridgeService {
         return Uint8List.fromList(result.cast<int>());
       }
       return null;
+    } on MissingPluginException catch (e) {
+      debugPrint("Missing native handler for 'getAppIcon': $e");
+      return null;
+    } on PlatformException catch (e) {
+      debugPrint("Failed to get app icon for $packageName: '${e.message}'.");
+      return null;
     } catch (e) {
       debugPrint("Failed to get app icon for $packageName: '$e'.");
       return null;
@@ -28,130 +53,83 @@ class NativeBridgeService {
   }
 
   Future<void> startMonitoring(List<Map<String, dynamic>> blockedRules) async {
-    try {
-      await _channel.invokeMethod('startMonitoring', {
-        'blocked_packages': blockedRules,
-      });
-    } on PlatformException catch (e) {
-      debugPrint("Failed to start monitoring: '${e.message}'.");
-    }
+    await _invokeSafe<void>(
+      'startMonitoring',
+      arguments: {'blocked_packages': blockedRules},
+    );
   }
 
   Future<void> stopMonitoring() async {
-    try {
-      await _channel.invokeMethod('stopMonitoring');
-    } on PlatformException catch (e) {
-      debugPrint("Failed to stop monitoring: '${e.message}'.");
-    }
+    await _invokeSafe<void>('stopMonitoring');
   }
 
   Future<void> updateBlockedList(List<Map<String, dynamic>> rules) async {
-    try {
-      await _channel.invokeMethod('updateBlockedList', {
-        'blocked_packages': rules,
-      });
-    } on PlatformException catch (e) {
-      debugPrint("Failed to update blocked list: '${e.message}'.");
-    }
+    await _invokeSafe<void>(
+      'updateBlockedList',
+      arguments: {'blocked_packages': rules},
+    );
   }
 
   Future<Map<String, bool>> checkAllPermissions() async {
-    try {
-      final usage = await _channel.invokeMethod<bool>('checkUsagePermission') ?? false;
-      final overlay = await _channel.invokeMethod<bool>('checkOverlayPermission') ?? false;
-      final notification = await _channel.invokeMethod<bool>('checkNotificationPermission') ?? false;
-      final battery = await _channel.invokeMethod<bool>('checkBatteryOptimization') ?? false;
-      final deviceAdmin = await _channel.invokeMethod<bool>('checkDeviceAdminPermission') ?? false;
-      final accessibility = await _channel.invokeMethod<bool>('checkAccessibilityPermission') ?? false;
-      return {
-        'usage': usage,
-        'overlay': overlay,
-        'notification': notification,
-        'battery': battery,
-        'deviceAdmin': deviceAdmin,
-        'accessibility': accessibility,
-      };
-    } on PlatformException catch (e) {
-      debugPrint("Failed to check permissions: '${e.message}'.");
-      return {
-        'usage': false,
-        'overlay': false,
-        'notification': false,
-        'battery': false,
-        'deviceAdmin': false,
-        'accessibility': false,
-      };
-    }
+    final usage = await _invokeSafe<bool>('checkUsagePermission', fallback: false) ?? false;
+    final overlay = await _invokeSafe<bool>('checkOverlayPermission', fallback: false) ?? false;
+    final notification = await _invokeSafe<bool>('checkNotificationPermission', fallback: false) ?? false;
+    final battery = await _invokeSafe<bool>('checkBatteryOptimization', fallback: false) ?? false;
+    final accessibility = await _invokeSafe<bool>('checkAccessibilityPermission', fallback: false) ?? false;
+    return {
+      'usage': usage,
+      'overlay': overlay,
+      'notification': notification,
+      'battery': battery,
+      'accessibility': accessibility,
+    };
   }
 
   Future<void> openSettingsFor(String type) async {
-    try {
-      switch (type) {
-        case 'usage':
-          await _channel.invokeMethod('openUsageSettings');
-          break;
-        case 'overlay':
-          await _channel.invokeMethod('openOverlaySettings');
-          break;
-        case 'notification':
-          await _channel.invokeMethod('openNotificationSettings');
-          break;
-        case 'battery':
-          await _channel.invokeMethod('openBatterySettings');
-          break;
-        case 'deviceAdmin':
-          await _channel.invokeMethod('requestDeviceAdminPermission');
-          break;
-        case 'accessibility':
-          await _channel.invokeMethod('requestAccessibilityPermission');
-          break;
-        case 'appDetails':
-          await _channel.invokeMethod('openAppDetailsSettings');
-          break;
-      }
-    } on PlatformException catch (e) {
-      debugPrint("Failed to open settings for $type: '${e.message}'.");
-    }
-  }
-
-  Future<void> removeDeviceAdmin() async {
-    try {
-      await _channel.invokeMethod('removeDeviceAdmin');
-    } on PlatformException catch (e) {
-      debugPrint("Failed to remove device admin: '${e.message}'.");
+    switch (type) {
+      case 'usage':
+        await _invokeSafe<void>('openUsageSettings');
+        break;
+      case 'overlay':
+        await _invokeSafe<void>('openOverlaySettings');
+        break;
+      case 'notification':
+        await _invokeSafe<void>('openNotificationSettings');
+        break;
+      case 'battery':
+        await _invokeSafe<void>('openBatterySettings');
+        break;
+      case 'accessibility':
+        await _invokeSafe<void>('requestAccessibilityPermission');
+        break;
+      case 'appDetails':
+        await _invokeSafe<void>('openAppDetailsSettings');
+        break;
     }
   }
 
   Future<void> setDemoMode(bool enabled) async {
-    try {
-      await _channel.invokeMethod('setDemoMode', {'enabled': enabled});
-    } on PlatformException catch (e) {
-      debugPrint("Failed to set demo mode: '${e.message}'.");
-    }
+    await _invokeSafe<void>('setDemoMode', arguments: {'enabled': enabled});
   }
 
   Future<List<Map<String, dynamic>>> getInstalledApps() async {
+    final appsList = await _invokeSafe<List<dynamic>>('getInstalledApps', fallback: const []);
+    if (appsList == null) return [];
     try {
-      final List<dynamic>? appsList = await _channel.invokeMethod<List<dynamic>>('getInstalledApps');
-      if (appsList != null) {
-        return appsList.map((dynamic item) => Map<String, dynamic>.from(item as Map)).toList();
-      }
-      return [];
+      return appsList.map((dynamic item) => Map<String, dynamic>.from(item as Map)).toList();
     } catch (e) {
-      debugPrint("Failed to get installed apps: '$e'.");
+      debugPrint("Failed to parse installed apps: '$e'.");
       return [];
     }
   }
 
   Future<Map<String, int>> getNativeQuotaUsage() async {
+    final res = await _invokeSafe<Map<dynamic, dynamic>>('getNativeQuotaUsage');
+    if (res == null) return {};
     try {
-      final res = await _channel.invokeMethod<Map>('getNativeQuotaUsage');
-      if (res != null) {
-        return res.map((k, v) => MapEntry(k.toString(), (v as num).toInt()));
-      }
-      return {};
+      return res.map((k, v) => MapEntry(k.toString(), (v as num).toInt()));
     } catch (e) {
-      debugPrint("Failed to get native quota usage: $e");
+      debugPrint("Failed to parse native quota usage: $e");
       return {};
     }
   }
@@ -161,14 +139,19 @@ class NativeBridgeService {
     int lockStartTimeMillis,
   ) async {
     try {
-      final res = await _channel.invokeMapMethod<String, dynamic>(
+      return await _channel.invokeMapMethod<String, dynamic>(
         'getAppUsageComparison',
         {
           'package_name': packageName,
           'lock_start_time': lockStartTimeMillis,
         },
       );
-      return res;
+    } on MissingPluginException catch (e) {
+      debugPrint("Missing native handler for 'getAppUsageComparison': $e");
+      return null;
+    } on PlatformException catch (e) {
+      debugPrint("Failed to get app usage comparison: '${e.message}'.");
+      return null;
     } catch (e) {
       debugPrint("Failed to get app usage comparison: $e");
       return null;

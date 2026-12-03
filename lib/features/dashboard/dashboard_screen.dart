@@ -20,7 +20,6 @@ import '../lock_manager/add_lock_screen.dart';
 import '../lock_manager/add_quota_screen.dart';
 import '../education/education_screen.dart';
 import '../settings/settings_screen.dart';
-import '../settings/uninstall_friction_screen.dart';
 import '../gamification/gamification_screen.dart';
 import '../../core/services/api_service.dart';
 import '../../core/providers/auth_provider.dart';
@@ -130,7 +129,6 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   List<QuotaEntry> _quotas = [];
   int _hoursSaved = 0;
   int _streakDays = 0;
-  bool _isWarningDialogShowing = false;
   final Set<String> _activeChallengePackages = {};
 
   @override
@@ -142,9 +140,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     
     final nativeBridge = ref.read(nativeBridgeServiceProvider);
     _blockEventSub = nativeBridge.appBlockedEvents.listen((event) async {
-      if (event == 'ADMIN_DISABLE_REQUESTED' || event == 'FORCED_UNINSTALL_ATTEMPT') {
-        _showAdminDisableWarningDialog();
-      } else if (event.startsWith('EMERGENCY_TICKET_USED:')) {
+      if (event.startsWith('EMERGENCY_TICKET_USED:')) {
         final parts = event.split(':');
         if (parts.length >= 3) {
           final quotaId = parts[1];
@@ -191,92 +187,6 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
         }
       }
     } catch (_) {}
-  }
-
-  void _showAdminDisableWarningDialog() {
-    if (!mounted || _isWarningDialogShowing) return;
-    _isWarningDialogShowing = true;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: JedaColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: JedaRadii.sheetTop),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: JedaColors.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const JedaBadge(
-                  label: 'Proteksi Bodyguard Aktif',
-                  variant: JedaBadgeVariant.warning,
-                  icon: Icons.shield_outlined,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Upaya Penonaktifan Dicegah',
-                  style: JedaTypography.heading2,
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: JedaColors.surfaceSecondary,
-                    borderRadius: JedaRadii.borderR12,
-                    border: Border.all(color: JedaColors.border),
-                  ),
-                  child: Text(
-                    'Anda baru saja mencoba mencabut izin Administrator Perangkat dari Setelan Android.\n\n'
-                    'Mode Bodyguard bertugas menghentikan refleks impulsif saat dorongan membuka aplikasi sangat kuat. '
-                    'Bila Anda ingin mencopot Jeda secara sadar dan resmi, gunakan menu Pengaturan di dalam aplikasi Jeda.',
-                    style: JedaTypography.bodySecondary.copyWith(
-                      color: JedaColors.textPrimary,
-                      height: 1.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                JedaButton(
-                  label: 'Saya Mengerti & Kembali Fokus',
-                  onPressed: () => Navigator.pop(ctx),
-                  variant: JedaButtonVariant.primary,
-                ),
-                const SizedBox(height: 10),
-                JedaButton(
-                  label: 'Buka Prosedur Pencopotan Resmi',
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const UninstallFrictionScreen(),
-                      ),
-                    );
-                  },
-                  variant: JedaButtonVariant.ghost,
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ).then((_) {
-      _isWarningDialogShowing = false;
-    });
   }
 
   @override

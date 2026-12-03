@@ -11,7 +11,6 @@ import '../../core/widgets/jeda_button.dart';
 import '../../core/widgets/jeda_card.dart';
 import '../../core/widgets/vendor_autostart_guide_card.dart';
 import '../auth/login_screen.dart';
-import 'uninstall_friction_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -280,12 +279,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     const Divider(),
                     _buildPermissionItem(
-                      'Mode Bodyguard (Admin Perangkat)',
-                      permissions['deviceAdmin'] ?? false,
-                      'deviceAdmin',
-                    ),
-                    const Divider(),
-                    _buildPermissionItem(
                       'Layanan Aksesibilitas (Deteksi App)',
                       permissions['accessibility'] ?? false,
                       'accessibility',
@@ -297,27 +290,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
           const VendorAutostartGuideCard(),
-
-          const SizedBox(height: 24),
-          _buildSectionHeader('Pencopotan Aplikasi'),
-          JedaCard(
-            padding: EdgeInsets.zero,
-            child: ListTile(
-              leading: const Icon(Icons.shield_outlined, color: JedaColors.error),
-              title: const Text('Prosedur Pencopotan Jeda', style: JedaTypography.labelBold),
-              subtitle: const Text(
-                'Mencabut hak izin Administrator Perangkat secara sadar dan aman.',
-                style: JedaTypography.caption,
-              ),
-              trailing: const Icon(Icons.chevron_right, color: JedaColors.textTertiary),
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const UninstallFrictionScreen()),
-                ).then((_) => _refreshPermissions());
-              },
-            ),
-          ),
 
           const SizedBox(height: 24),
           _buildSectionHeader('Mode Demo (Evaluasi)'),
@@ -409,23 +381,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             )
           : TextButton(
               onPressed: () async {
-                if (type == 'deviceAdmin') {
-                  if (_isDemoMode) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Mode Bodyguard dinonaktifkan selama Mode Demo aktif.'),
-                      ),
-                    );
-                    return;
-                  }
-                  final confirm = await _showOptInPermissionDialog(
-                    title: 'Aktifkan Mode Bodyguard?',
-                    why: 'Mencegah uninstall impulsif saat sesi fokus sedang berjalan.',
-                    whatWeDo: 'Menggunakan kebijakan minimal Device Admin hanya untuk menahan pencopotan mendadak.',
-                    whatWeDont: 'Tidak pernah mengunci layar HP, menghapus data, atau mengubah sandi perangkat.',
-                  );
-                  if (confirm != true) return;
-                } else if (type == 'accessibility') {
+                if (type == 'accessibility') {
                   final confirm = await _showOptInPermissionDialog(
                     title: 'Aktifkan Mode Presisi (Opsional)?',
                     why: 'Mempercepat deteksi pembukaan aplikasi terkunci dibanding metode default.',
