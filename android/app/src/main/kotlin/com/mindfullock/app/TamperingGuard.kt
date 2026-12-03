@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -23,9 +24,13 @@ object TamperingGuard {
     private const val USAGE_ALERT_NOTIFICATION_ID = 8901
     private const val SERVICE_STOP_NOTIFICATION_ID = 8902
     private const val ALERT_COOLDOWN_MS = 60_000L
+    private const val CHECK_INTERVAL_MS = 30_000L
 
     @Volatile
     var alertHook: TamperingAlertHook = NoOpTamperingAlertHook
+
+    @Volatile
+    private var lastCheckElapsedMs = 0L
 
     @Volatile
     private var lastUsageAlertTime = 0L
@@ -36,8 +41,16 @@ object TamperingGuard {
     @Volatile
     private var wasUsageRevoked = false
 
-    fun tick(context: Context) {
+    fun tick(context: Context, isScreenOn: Boolean = true) {
+        if (!isScreenOn) return
         if (!BlockRulesManager.hasCachedRules()) return
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val overlayNagActive = OverlayPermissionGuard.isCurrentlyNagging()
+        if (!overlayNagActive && lastCheckElapsedMs > 0L && (nowElapsed - lastCheckElapsedMs) < CHECK_INTERVAL_MS) {
+            return
+        }
+        lastCheckElapsedMs = nowElapsed
         val now = System.currentTimeMillis()
 
         // 1. Overlay permission check (existing guard + hook dispatch)

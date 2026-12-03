@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.SystemClock
 import android.os.UserManager
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import org.json.JSONArray
@@ -20,6 +21,10 @@ object BlockRulesManager {
     private var lastLoadedJson: String? = null
     @Volatile
     private var lastQuotaTickMillis: Long = 0L
+    @Volatile
+    private var dirtyQuotaSeconds: Int = 0
+    @Volatile
+    private var lastQuotaFlushElapsedMs: Long = 0L
 
     fun isUserUnlocked(context: Context): Boolean {
         return try {
@@ -62,12 +67,14 @@ object BlockRulesManager {
     }
 
     @Synchronized
-    fun saveBlockedRulesJson(context: Context, jsonString: String) {
+    fun saveBlockedRulesJson(context: Context, jsonString: String, sync: Boolean = false) {
         try {
-            getCredentialPrefsOrNull(context)?.edit()?.putString(KEY_BLOCKED_RULES, jsonString)?.commit()
+            val editor = getCredentialPrefsOrNull(context)?.edit()?.putString(KEY_BLOCKED_RULES, jsonString)
+            if (sync) editor?.commit() else editor?.apply()
         } catch (_: Exception) {}
         try {
-            getDeviceProtectedPrefs(context)?.edit()?.putString(KEY_BLOCKED_RULES, jsonString)?.commit()
+            val editor = getDeviceProtectedPrefs(context)?.edit()?.putString(KEY_BLOCKED_RULES, jsonString)
+            if (sync) editor?.commit() else editor?.apply()
         } catch (_: Exception) {}
     }
 
@@ -382,17 +389,35 @@ object BlockRulesManager {
     }
 
     @Synchronized
+    fun flushPendingQuotaUsage(context: Context?) {
+        if (context == null || dirtyQuotaSeconds <= 0) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!QuotaTracker.shouldFlushQuota(dirtyQuotaSeconds, lastQuotaFlushElapsedMs, nowElapsed, forceFlush = true)) {
+            return
+        }
+        try {
+            val newJson = serializeRulesJson()
+            lastLoadedJson = newJson
+            saveBlockedRulesJson(context, newJson, sync = false)
+            dirtyQuotaSeconds = 0
+            lastQuotaFlushElapsedMs = nowElapsed
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    @Synchronized
     fun incrementQuotaUsage(packageName: String, seconds: Int, context: Context? = null) {
         val now = System.currentTimeMillis()
         if (now - lastQuotaTickMillis < 850L) {
-            return // Debounce when both AccessibilityService and AppMonitorService are active
+            return // Debounce rapid duplicate ticks
         }
         lastQuotaTickMillis = now
 
-        if (context != null) {
+        if (context != null && !isCacheInitialized) {
             loadRules(context)
         } else {
-            checkAndResetDailyQuotas(null)
+            checkAndResetDailyQuotas(context)
         }
 
         var updated = false
@@ -404,12 +429,20 @@ object BlockRulesManager {
             }
         }
         if (updated && context != null) {
+            dirtyQuotaSeconds += seconds
+            val nowElapsed = SystemClock.elapsedRealtime()
+            if (QuotaTracker.shouldFlushQuota(dirtyQuotaSeconds, lastQuotaFlushElapsedMs, nowElapsed)) {
+                try {
+                    val newJson = serializeRulesJson()
+                    lastLoadedJson = newJson
+                    saveBlockedRulesJson(context, newJson, sync = false)
+                    dirtyQuotaSeconds = 0
+                    lastQuotaFlushElapsedMs = nowElapsed
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
             try {
-                val jsonArray = JSONArray(blockedRules)
-                val newJson = jsonArray.toString()
-                lastLoadedJson = newJson
-                saveBlockedRulesJson(context, newJson)
-
                 val intent = Intent("QUOTA_USAGE_TICK")
                 intent.putExtra("package_name", packageName)
                 intent.putExtra("seconds", seconds)

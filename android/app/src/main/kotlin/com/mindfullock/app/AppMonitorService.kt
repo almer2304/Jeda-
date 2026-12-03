@@ -73,6 +73,7 @@ class AppMonitorService : Service() {
             }
             if (action == Intent.ACTION_SCREEN_OFF) {
                 currentForegroundPackage = ""
+                BlockRulesManager.flushPendingQuotaUsage(this@AppMonitorService)
                 return
             }
             BlockRulesManager.loadRules(this@AppMonitorService)
@@ -201,17 +202,21 @@ class AppMonitorService : Service() {
 
             while (isActive) {
                 try {
-                    TamperingGuard.tick(this@AppMonitorService)
-
                     val nowElapsed = SystemClock.elapsedRealtime()
                     val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                     val screenOn = pm?.isInteractive ?: true
+
+                    TamperingGuard.tick(this@AppMonitorService, isScreenOn = screenOn)
+
                     val activePkg = currentForegroundPackage
                     val isTargetForeground = activePkg.isNotEmpty() &&
                         !LauncherHelper.isLauncher(this@AppMonitorService, activePkg) &&
                         !BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)
 
                     if (!screenOn || !isTargetForeground || activePkg != lastTrackedPkg) {
+                        if (lastTrackedPkg.isNotEmpty() && activePkg != lastTrackedPkg) {
+                            BlockRulesManager.flushPendingQuotaUsage(this@AppMonitorService)
+                        }
                         lastTrackedPkg = if (screenOn && isTargetForeground) activePkg else ""
                         lastTickElapsedMs = if (screenOn && isTargetForeground) nowElapsed else 0L
                     } else {
@@ -339,6 +344,7 @@ class AppMonitorService : Service() {
 
     override fun onDestroy() {
         isServiceRunning = false
+        BlockRulesManager.flushPendingQuotaUsage(this)
         if (::detectorSelector.isInitialized) {
             detectorSelector.stop()
         }

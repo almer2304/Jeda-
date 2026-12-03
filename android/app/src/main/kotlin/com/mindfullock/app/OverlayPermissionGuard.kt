@@ -27,6 +27,8 @@ object OverlayPermissionGuard {
     @Volatile
     private var isNaggingActive: Boolean = false
 
+    fun isCurrentlyNagging(): Boolean = isNaggingActive
+
     @Volatile
     private var lastNagTimestamp: Long = 0L
 
@@ -98,8 +100,8 @@ object OverlayPermissionGuard {
 
     fun tick(context: Context) {
         val appCtx = context.applicationContext ?: context
-        // Only nag if there are active lock/quota rules
-        if (!BlockRulesManager.hasAnyActiveRules(appCtx)) {
+        // Use in-memory cached rules to avoid SharedPreferences I/O every tick
+        if (!BlockRulesManager.hasCachedRules()) {
             if (isNaggingActive) {
                 clearNagNotifications(appCtx)
                 isNaggingActive = false
