@@ -14,8 +14,12 @@ import 'features/dashboard/dashboard_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Prevent red screen of death on any unhandled widget build errors
+  // Neutral fallback widget on unhandled build errors + log original error
   ErrorWidget.builder = (FlutterErrorDetails details) {
+    debugPrint('Unhandled widget build error: ${details.exceptionAsString()}');
+    if (details.stack != null) {
+      debugPrint(details.stack.toString());
+    }
     return Material(
       color: JedaColors.background,
       child: SafeArea(
@@ -32,17 +36,17 @@ void main() async {
                     color: JedaColors.primarySoft,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.wifi_off_rounded, size: 32, color: JedaColors.primaryDark),
+                  child: const Icon(Icons.error_outline_rounded, size: 32, color: JedaColors.primaryDark),
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Pastikan Anda Terhubung dengan Internet',
+                  'Terjadi kesalahan tampilan',
                   style: JedaTypography.labelBold,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Pastikan internet Anda lancar untuk menyinkronkan data cloud. Fitur penguncian dan detoks lokal tetap aktif melindungi Anda.',
+                  'Silakan kembali atau muat ulang layar ini. Penguncian aplikasi lokal tetap berjalan di latar belakang.',
                   style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary, height: 1.4),
                   textAlign: TextAlign.center,
                 ),
