@@ -336,6 +336,12 @@ object BlockRulesManager {
         }
 
         val trustedNow = ClockGuard.trustedNowUtc(context)
+        // T14b TemporaryPass: if an active pass exists for this package, allow access
+        // (note: quota usage still accumulates in AppMonitorService while in foreground)
+        if (TemporaryPassManager.isPassActive(context, packageName, trustedNow)) {
+            return false
+        }
+
         for (rule in blockedRules) {
             if (rule.optString("packageName") == packageName) {
                 if (checkRuleBlocked(rule, trustedNow)) {
