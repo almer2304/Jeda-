@@ -406,6 +406,17 @@ class MainActivity : FlutterActivity() {
                         val reanchored = ClockGuard.syncServerTimeUtc(this, serverUtcMs)
                         result.success(reanchored)
                     }
+                    "checkServiceDowntime" -> {
+                        result.success(ResilienceTracker.checkAndConsumeDowntime(this))
+                    }
+                    "getDeviceManufacturer" -> {
+                        result.success(
+                            mapOf(
+                                "manufacturer" to (Build.MANUFACTURER ?: ""),
+                                "model" to (Build.MODEL ?: "")
+                            )
+                        )
+                    }
                     "getNativeQuotaUsage" -> {
                         BlockRulesManager.checkAndResetDailyQuotas(this)
                         val jsonString = BlockRulesManager.getBlockedRulesJson(this)

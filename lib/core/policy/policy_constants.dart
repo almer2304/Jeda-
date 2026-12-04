@@ -35,6 +35,9 @@ class PolicyConstants {
   // ClockGuard server-time drift threshold
   static const int clockDriftThresholdMinutes = 5;
 
+  // Service resilience & downtime detection
+  static const int serviceDowntimeAlertThresholdMinutes = 15;
+
   static Duration loosenWaitDuration({
     required bool isBig,
     required bool isDemoMode,

@@ -36,4 +36,8 @@ object PolicyConstants {
 
     // ClockGuard server-time drift threshold
     const val CLOCK_DRIFT_THRESHOLD_MS: Long = 5 * 60 * 1000L
+
+    // Service resilience & downtime detection
+    const val SERVICE_DOWNTIME_ALERT_THRESHOLD_MINUTES: Long = 15L
+    const val LAST_ALIVE_FLUSH_INTERVAL_MS: Long = 5 * 60 * 1000L
 }

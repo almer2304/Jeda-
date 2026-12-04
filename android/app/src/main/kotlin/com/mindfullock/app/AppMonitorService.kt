@@ -89,6 +89,7 @@ class AppMonitorService : Service() {
         startForegroundServiceWithNotification()
 
         BlockRulesManager.loadRules(this)
+        ResilienceTracker.recordAliveIfDue(this, force = true)
         detectorSelector = DetectorSelector(this)
         BootReceiver.scheduleWatchdogAlarm(this, 120_000L)
 
@@ -248,6 +249,8 @@ class AppMonitorService : Service() {
             while (isActive) {
                 try {
                     BootReceiver.scheduleWatchdogAlarm(this@AppMonitorService, 120_000L)
+                    // Coarse last_alive flush (at most once every 5 minutes, zero per-second I/O)
+                    ResilienceTracker.recordAliveIfDue(this@AppMonitorService)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -338,12 +341,14 @@ class AppMonitorService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        ResilienceTracker.recordStopReason(this, "onTaskRemoved")
         scheduleRestartIfNeeded()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         isServiceRunning = false
+        ResilienceTracker.recordStopReason(this, "onDestroy")
         BlockRulesManager.flushPendingQuotaUsage(this)
         if (::detectorSelector.isInitialized) {
             detectorSelector.stop()
