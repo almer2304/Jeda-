@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,13 +6,15 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../constants/api_constants.dart';
 import '../models/api_models.dart';
+import 'native_bridge_service.dart';
 
 final apiServiceProvider = Provider<ApiService>((ref) {
-  return ApiService();
+  return ApiService(nativeBridge: ref.read(nativeBridgeServiceProvider));
 });
 
 class ApiService {
   late final Dio _dio;
+  final NativeBridgeService? _nativeBridge;
   final _secureStorage = const FlutterSecureStorage();
   static const String _tokenKey = 'jeda_jwt_token';
 
@@ -19,7 +22,7 @@ class ApiService {
   /// (expired JWT or revoked token_version) so AuthNotifier resets cleanly.
   VoidCallback? onUnauthorized;
 
-  ApiService() {
+  ApiService({NativeBridgeService? nativeBridge}) : _nativeBridge = nativeBridge {
     _dio = Dio(
       BaseOptions(
         baseUrl: ApiConstants.baseUrl,
@@ -41,6 +44,19 @@ class ApiService {
             options.headers['Authorization'] = 'Bearer $token';
           }
           return handler.next(options);
+        },
+        onResponse: (response, handler) {
+          // Sync authoritative server UTC time from HTTP Date header to native ClockGuard
+          final dateHeader = response.headers.value('date');
+          if (dateHeader != null && _nativeBridge != null) {
+            try {
+              final serverUtc = HttpDate.parse(dateHeader).toUtc();
+              _nativeBridge.syncServerTimeUtc(serverUtc);
+            } catch (e) {
+              debugPrint('Failed to parse HTTP Date header for ClockGuard: $e');
+            }
+          }
+          return handler.next(response);
         },
         onError: (DioException error, handler) async {
           if (error.response?.statusCode == 401 &&

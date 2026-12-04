@@ -112,6 +112,25 @@ class NativeBridgeService {
     await _invokeSafe<void>('setDemoMode', arguments: {'enabled': enabled});
   }
 
+  /// Returns monotonic wall-clock UTC from native ClockGuard (falls back to local UTC if unavailable).
+  Future<DateTime> getTrustedNowUtc() async {
+    final millis = await _invokeSafe<int>('getTrustedNowUtc');
+    if (millis != null && millis > 0) {
+      return DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+    }
+    return DateTime.now().toUtc();
+  }
+
+  /// Syncs authoritative server UTC timestamp to native ClockGuard (re-anchors if drift > 5 min).
+  Future<bool> syncServerTimeUtc(DateTime serverUtc) async {
+    final res = await _invokeSafe<bool>(
+      'syncServerTimeUtc',
+      arguments: {'server_utc_ms': serverUtc.toUtc().millisecondsSinceEpoch},
+      fallback: false,
+    );
+    return res ?? false;
+  }
+
   Future<List<Map<String, dynamic>>> getInstalledApps() async {
     final appsList = await _invokeSafe<List<dynamic>>('getInstalledApps', fallback: const []);
     if (appsList == null) return [];

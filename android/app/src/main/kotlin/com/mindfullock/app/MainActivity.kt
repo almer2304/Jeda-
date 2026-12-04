@@ -398,6 +398,14 @@ class MainActivity : FlutterActivity() {
                         BlockRulesManager.saveDemoModeEnabled(this, enabled)
                         result.success(null)
                     }
+                    "getTrustedNowUtc" -> {
+                        result.success(ClockGuard.trustedNowUtc(this))
+                    }
+                    "syncServerTimeUtc" -> {
+                        val serverUtcMs = call.argument<Number>("server_utc_ms")?.toLong() ?: 0L
+                        val reanchored = ClockGuard.syncServerTimeUtc(this, serverUtcMs)
+                        result.success(reanchored)
+                    }
                     "getNativeQuotaUsage" -> {
                         BlockRulesManager.checkAndResetDailyQuotas(this)
                         val jsonString = BlockRulesManager.getBlockedRulesJson(this)

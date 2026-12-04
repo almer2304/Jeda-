@@ -333,9 +333,10 @@ object BlockRulesManager {
             checkAndResetDailyQuotas(context)
         }
 
+        val trustedNow = ClockGuard.trustedNowUtc(context)
         for (rule in blockedRules) {
             if (rule.optString("packageName") == packageName) {
-                if (checkRuleBlocked(rule)) {
+                if (checkRuleBlocked(rule, trustedNow)) {
                     return true
                 }
             }
@@ -349,11 +350,11 @@ object BlockRulesManager {
         return blockedRules.isNotEmpty()
     }
 
-    private fun checkRuleBlocked(rule: JSONObject): Boolean {
+    private fun checkRuleBlocked(rule: JSONObject, trustedNowUtc: Long = System.currentTimeMillis()): Boolean {
         val isQuota = rule.optBoolean("isQuota", false)
         if (isQuota) {
             val emergencyUntilMillis = rule.optLong("emergencyUntilMillis", 0)
-            if (System.currentTimeMillis() < emergencyUntilMillis) {
+            if (trustedNowUtc < emergencyUntilMillis) {
                 return false // Emergency pass active
             }
             val dailyQuotaSeconds = rule.optInt("dailyQuotaSeconds", 0)
@@ -381,7 +382,7 @@ object BlockRulesManager {
             )
         } else {
             val endTime = rule.optLong("endTimeMillis", 0)
-            if (endTime == 0L || System.currentTimeMillis() < endTime) {
+            if (endTime == 0L || trustedNowUtc < endTime) {
                 return true
             }
         }
