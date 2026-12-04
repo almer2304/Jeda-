@@ -28,7 +28,26 @@ Jalankan setelah mengaktifkan Level 1 + Level 2 (Unrestricted Battery + Autostar
 
 ---
 
-## 3. Tabel Pencatatan Uji Lapangan
+## 3. Matriks Uji Konfigurasi Ketahanan (A / B / C)
+
+Gunakan matriks ini di perangkat ketat (khususnya **itel S23**) setelah build yang memuat `a15fbcc` (perbaikan `UsageStatsDetector` & wake dari `AccessibilityService`) dan pelacak `ResilienceTracker`:
+
+- **Konfigurasi A:** Default (Level 1 saja: Usage Access, Overlay, Notifikasi).
+- **Konfigurasi B:** Level 1 + Autostart (jika tersedia) + Baterai Tanpa Batasan + Kunci Jeda di *Recent Apps*.
+- **Konfigurasi C:** Konfigurasi B + **Mode Presisi (Accessibility)** aktif (`canRetrieveWindowContent="false"`).
+
+| Konfigurasi | Skenario | Notifikasi "Jeda aktif" ada/tidak | Overlay muncul/tidak | Pesan "sempat terhenti" saat buka Jeda | Catatan |
+|---|---|---|---|---|---|
+| **A (Default)** | Reboot HP | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+| **A (Default)** | Layar mati lama (2–3 jam) | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+| **B (+Baterai/Autostart/Recents)** | Reboot HP | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+| **B (+Baterai/Autostart/Recents)** | Layar mati lama (2–3 jam) | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+| **C (+Mode Presisi)** | Reboot HP | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+| **C (+Mode Presisi)** | Layar mati lama (2–3 jam) | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+
+---
+
+## 4. Tabel Pencatatan Uji Lapangan
 
 | Tanggal | Durasi | Perangkat | Versi Android / ROM | Build / Commit | Skenario | Hasil (Lulus/Gagal) | Temuan & Catatan |
 |---|---|---|---|---|---|---|---|
