@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/models/lock_entry.dart';
+import '../../core/models/pending_change.dart';
 import '../../core/models/schedule_interval.dart';
+import '../../core/policy/rule_change_gate.dart';
+import '../../core/policy/rule_policy.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/jeda_colors.dart';
@@ -16,8 +19,13 @@ import '../../core/widgets/jeda_button.dart';
 
 class AddLockScreen extends ConsumerStatefulWidget {
   final LockEntry? editingLock;
+  final bool isChallengeLinked;
 
-  const AddLockScreen({super.key, this.editingLock});
+  const AddLockScreen({
+    super.key,
+    this.editingLock,
+    this.isChallengeLinked = false,
+  });
 
   @override
   ConsumerState<AddLockScreen> createState() => _AddLockScreenState();
@@ -294,6 +302,40 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
       focusGoal: goalText.isNotEmpty ? goalText : null,
       description: descText.isNotEmpty ? descText : null,
     );
+
+    if (_isEditMode && widget.editingLock != null) {
+      final oldLock = widget.editingLock!;
+      final isDemo = storage.isDemoLock(oldLock.id);
+      final oldSnap = RuleSnapshot.fromLockEntry(
+        oldLock,
+        isDemo: isDemo,
+        isChallengeLinked: widget.isChallengeLinked,
+      );
+      final newSnap = RuleSnapshot.fromLockEntry(
+        entry,
+        isDemo: isDemo,
+        isChallengeLinked: widget.isChallengeLinked,
+      );
+      final activeWindowEndUtc = !oldLock.isScheduled && !oldLock.isExpired
+          ? oldLock.endTime.toUtc()
+          : null;
+      final canApplyNow = await RuleChangeGate.requestChange(
+        context: context,
+        storage: storage,
+        nativeBridge: ref.read(nativeBridgeServiceProvider),
+        oldRule: oldSnap,
+        newRule: newSnap,
+        kind: PendingChangeKind.editLock,
+        targetLabel: oldLock.appName,
+        oldJson: RulePayloadCodec.encodeLock(oldLock),
+        newJson: RulePayloadCodec.encodeLock(entry),
+        activeWindowEndUtc: activeWindowEndUtc,
+      );
+      if (!canApplyNow) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
+    }
 
     await storage.addLock(entry);
 

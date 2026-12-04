@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/lock_entry.dart';
+import '../models/pending_change.dart';
 import '../models/quota_entry.dart';
+import '../policy/rule_change_gate.dart';
+import '../policy/policy_constants.dart';
 
 final storageServiceProvider = Provider<StorageService>((ref) {
   return StorageService();
@@ -20,10 +23,22 @@ class StorageService {
   late Box _statsBox;
   late Box<QuotaEntry> _quotaBox;
 
+  static const int currentSchemaVersion = 2;
+
   Future<void> init() async {
     _lockBox = await Hive.openBox<LockEntry>(_lockBoxName);
     _statsBox = await Hive.openBox(_statsBoxName);
     _quotaBox = await Hive.openBox<QuotaEntry>(_quotaBoxName);
+    await _runSchemaMigrationIfNeeded();
+  }
+
+  /// Simple versioned Hive schema migration hook (T13c).
+  Future<void> _runSchemaMigrationIfNeeded() async {
+    final storedVersion = (_statsBox.get('schema_version') as int?) ?? 1;
+    if (storedVersion < currentSchemaVersion) {
+      // v1 -> v2: QuotaEntry.createdAt added as nullable HiveField(12) (null = legacy, no grace period)
+      await _statsBox.put('schema_version', currentSchemaVersion);
+    }
   }
 
   Future<void> addLock(LockEntry entry) async {
@@ -276,19 +291,105 @@ class StorageService {
   }
 
   // =========================================================================
-  // PSYCHOLOGICAL COMMITMENT: 4-DAY DELETION COOLDOWN (1 DELETE PER 4 DAYS)
+  // UNIFIED POLICY STATE (T13c): PENDING CHANGE & 4-DAY LOOSEN COOLDOWN
   // =========================================================================
-  static const Duration deletionCooldownDuration = Duration(days: 4);
+  static const Duration deletionCooldownDuration =
+      Duration(days: PolicyConstants.loosenMinDaysBetweenApproved);
 
-  DateTime? getLastDeletionTime() {
+  DateTime? getLastApprovedLoosenUtc() {
     try {
       final millis = _statsBox.get('last_lock_deletion_millis') as int?;
       if (millis == null || millis <= 0) return null;
-      return DateTime.fromMillisecondsSinceEpoch(millis);
+      return DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
     } catch (_) {
       return null;
     }
   }
+
+  Future<void> recordApprovedLoosen(DateTime nowUtc) async {
+    await _statsBox.put('last_lock_deletion_millis', nowUtc.toUtc().millisecondsSinceEpoch);
+  }
+
+  bool isCommitmentMode() {
+    try {
+      return _statsBox.get('commitment_mode_enabled', defaultValue: false) as bool;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setCommitmentMode(bool enabled) async {
+    await _statsBox.put('commitment_mode_enabled', enabled);
+  }
+
+  PendingChange? getActivePendingChange() {
+    final raw = _statsBox.get('active_pending_change_json') as String?;
+    final parsed = PendingChange.decode(raw);
+    if (parsed == null || parsed.isTerminal) return null;
+    return parsed;
+  }
+
+  Future<void> savePendingChange(PendingChange change) async {
+    await _statsBox.put('active_pending_change_json', change.encode());
+  }
+
+  /// Fail-closed status refresh at [nowUtc]. Transitions pending -> awaitingConfirmation or expired.
+  Future<PendingChange?> refreshPendingChangeStatus(DateTime nowUtc) async {
+    final current = getActivePendingChange();
+    if (current == null) return null;
+    final nextStatus = current.statusAt(nowUtc);
+    if (nextStatus != current.status) {
+      final updated = current.copyWith(status: nextStatus);
+      await savePendingChange(updated);
+      return updated.isTerminal ? null : updated;
+    }
+    return current;
+  }
+
+  Future<void> cancelActivePendingChange() async {
+    final current = getActivePendingChange();
+    if (current == null) return;
+    await savePendingChange(current.copyWith(status: PendingChangeStatus.cancelled));
+  }
+
+  /// Applies an `awaitingConfirmation` PendingChange after explicit user confirmation.
+  Future<bool> applyConfirmedPendingChange(DateTime nowUtc) async {
+    final current = await refreshPendingChangeStatus(nowUtc);
+    if (current == null || current.status != PendingChangeStatus.awaitingConfirmation) {
+      return false;
+    }
+    if (current.modeAtRequest == 'komitmen') {
+      // Commitment mode requires Trusted Person approval (T15); never self-apply
+      return false;
+    }
+
+    switch (current.kind) {
+      case PendingChangeKind.deleteLock:
+        await removeLock(current.lockId);
+        break;
+      case PendingChangeKind.editLock:
+        if (current.newJson != null) {
+          final updatedLock = RulePayloadCodec.decodeLock(current.newJson!);
+          await _lockBox.put(updatedLock.id, updatedLock);
+        }
+        break;
+      case PendingChangeKind.deleteQuota:
+        await removeQuota(current.lockId);
+        break;
+      case PendingChangeKind.editQuota:
+        if (current.newJson != null) {
+          final updatedQuota = RulePayloadCodec.decodeQuota(current.newJson!);
+          await _quotaBox.put(updatedQuota.id, updatedQuota);
+        }
+        break;
+    }
+
+    await savePendingChange(current.copyWith(status: PendingChangeStatus.applied));
+    await recordApprovedLoosen(nowUtc);
+    return true;
+  }
+
+  DateTime? getLastDeletionTime() => getLastApprovedLoosenUtc()?.toLocal();
 
   bool isDemoMode() {
     try {

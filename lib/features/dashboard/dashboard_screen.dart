@@ -5,7 +5,10 @@ import 'package:intl/intl.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/models/lock_entry.dart';
+import '../../core/models/pending_change.dart';
 import '../../core/models/quota_entry.dart';
+import '../../core/policy/rule_change_gate.dart';
+import '../../core/policy/rule_policy.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
 import '../../core/theme/jeda_spacing.dart';
@@ -129,6 +132,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   List<QuotaEntry> _quotas = [];
   int _hoursSaved = 0;
   int _streakDays = 0;
+  PendingChange? _activePendingChange;
   final Set<String> _activeChallengePackages = {};
 
   @override
@@ -303,6 +307,15 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       }
     } else {
       try { await ref.read(nativeBridgeServiceProvider).stopMonitoring(); } catch (_) {}
+    }
+
+    // T13c fail-closed refresh of PendingChange on init/resume using ClockGuard trustedNow
+    final nowUtc = await ref.read(nativeBridgeServiceProvider).getTrustedNowUtc();
+    final refreshedPending = await storage.refreshPendingChangeStatus(nowUtc);
+    if (mounted) {
+      setState(() {
+        _activePendingChange = refreshedPending;
+      });
     }
   }
 
@@ -609,7 +622,10 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     }
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => AddLockScreen(editingLock: lock),
+        builder: (_) => AddLockScreen(
+          editingLock: lock,
+          isChallengeLinked: _activeChallengePackages.contains(lock.packageName),
+        ),
       ),
     );
     _initData();
@@ -896,156 +912,52 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     );
   }
 
-  Future<void> _showDeletionCooldownBlockedModal({
-    required String itemName,
-    required String? focusGoal,
-    required Duration remainingCooldown,
-    required VoidCallback onEditInstead,
-  }) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: JedaColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: JedaRadii.sheetTop),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 20),
-                    decoration: BoxDecoration(
-                      color: JedaColors.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: const BoxDecoration(
-                    color: JedaColors.warningSoft,
-                    borderRadius: JedaRadii.borderR12,
-                  ),
-                  child: const Icon(Icons.psychology_alt_outlined, color: JedaColors.warning, size: 26),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Jeda Melindungi Komitmen Fokusmu 🌱',
-                  style: JedaTypography.heading3,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Kamu sudah menggunakan jatah hapus penguncian dalam 4 hari terakhir. Untuk mencegah pembatalan impulsif saat otak mencari dopamin cepat, Jeda hanya mengizinkan 1 penghapusan setiap 4 hari.',
-                  style: JedaTypography.bodySecondary.copyWith(height: 1.5),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: JedaColors.surfaceSecondary,
-                    borderRadius: JedaRadii.borderR12,
-                    border: Border.all(color: JedaColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.hourglass_bottom_rounded, size: 16, color: JedaColors.warning),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Kuota hapus berikutnya: ${_formatDeletionCooldown(remainingCooldown)} lagi',
-                              style: JedaTypography.labelBold.copyWith(color: JedaColors.warning),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (focusGoal != null && focusGoal.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Ingat tujuan awalmu mengunci $itemName:\n“${focusGoal.trim()}”',
-                          style: JedaTypography.caption.copyWith(
-                            color: JedaColors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    Expanded(
-                      child: JedaButton(
-                        label: 'Edit Aturan',
-                        variant: JedaButtonVariant.secondary,
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          onEditInstead();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: JedaButton(
-                        label: 'Tetap Fokus 🌱',
-                        variant: JedaButtonVariant.primary,
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Future<void> _confirmDeleteLock(LockEntry lock, BuildContext sheetCtx) async {
     final storage = ref.read(storageServiceProvider);
-    if (!storage.canDeleteLockNow(itemId: lock.id)) {
-      final remaining = storage.getRemainingDeletionCooldown();
-      await _showDeletionCooldownBlockedModal(
-        itemName: lock.appName,
-        focusGoal: lock.focusGoal,
-        remainingCooldown: remaining,
-        onEditInstead: () => _openEditLock(lock, sheetCtx),
-      );
+    final nativeBridge = ref.read(nativeBridgeServiceProvider);
+    final isDemo = storage.isDemoLock(lock.id);
+    final oldSnap = RuleSnapshot.fromLockEntry(
+      lock,
+      isDemo: isDemo,
+      isChallengeLinked: _activeChallengePackages.contains(lock.packageName),
+    );
+    final activeWindowEndUtc = !lock.isScheduled && !lock.isExpired ? lock.endTime.toUtc() : null;
+
+    // Unified single policy gate (T13a/T13c): handles challenge-block, grace period, 4-day cooldown, & PendingChange
+    final canApplyNow = await RuleChangeGate.requestChange(
+      context: context,
+      storage: storage,
+      nativeBridge: nativeBridge,
+      oldRule: oldSnap,
+      newRule: null,
+      kind: PendingChangeKind.deleteLock,
+      targetLabel: lock.appName,
+      oldJson: RulePayloadCodec.encodeLock(lock),
+      newJson: null,
+      activeWindowEndUtc: activeWindowEndUtc,
+    );
+
+    if (!canApplyNow) {
+      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+      _initData();
       return;
     }
 
-    final goalInfo = (lock.focusGoal != null && lock.focusGoal!.trim().isNotEmpty)
-        ? '\n\n🎯 Tujuan awalmu: "${lock.focusGoal!.trim()}"'
-        : '';
-
+    if (!mounted) return;
     final confirmed = await JedaBottomSheet.showConfirmation(
       context: context,
-      title: 'Gunakan Kuota Hapus (1x / 4 Hari)?',
-      message:
-          'Kamu hanya diperbolehkan menghapus 1 penguncian dalam rentang 4 hari. Jika kamu menghapus "${lock.appName}" sekarang, kamu tidak dapat menghapus penguncian aplikasi lain selama 4 hari ke depan.$goalInfo',
+      title: 'Hapus Penguncian "${lock.appName}"?',
+      message: isDemo
+          ? 'Kunci Mode Demo ini akan langsung dihapus tanpa mempengaruhi kunci nyata.'
+          : 'Aturan ini masih dalam masa tenggang 5 menit dan dapat langsung dihapus.',
       confirmLabel: 'Ya, Hapus',
       cancelLabel: 'Tetap Fokus',
       isDestructive: true,
-      icon: Icons.psychology_outlined,
+      icon: Icons.delete_outline_rounded,
     );
 
     if (confirmed == true && mounted) {
-      final nativeBridge = ref.read(nativeBridgeServiceProvider);
-
       await storage.removeLock(lock.id);
-      await storage.recordLockDeletion();
       final activeRules = storage.getActiveRules();
       await nativeBridge.updateBlockedList(activeRules);
 
@@ -1055,17 +967,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
       _loadLocalDataSync();
       setState(() {});
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Penguncian "${lock.appName}" dihapus. Kuota hapus berikutnya tersedia dalam 4 hari.',
-            ),
-            backgroundColor: JedaColors.primaryDark,
-          ),
-        );
-      }
+      _initData();
     }
   }
 
@@ -1295,37 +1197,44 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   Future<void> _confirmDeleteQuota(QuotaEntry quota, BuildContext sheetCtx) async {
     final storage = ref.read(storageServiceProvider);
-    if (!storage.canDeleteLockNow(itemId: quota.id)) {
-      final remaining = storage.getRemainingDeletionCooldown();
-      await _showDeletionCooldownBlockedModal(
-        itemName: quota.groupName,
-        focusGoal: quota.focusGoal,
-        remainingCooldown: remaining,
-        onEditInstead: () => _openEditQuota(quota, sheetCtx),
-      );
+    final nativeBridge = ref.read(nativeBridgeServiceProvider);
+    final isDemo = storage.isDemoLock(quota.id);
+    final oldSnap = RuleSnapshot.fromQuotaEntry(quota, isDemo: isDemo);
+
+    // Unified single policy gate (T13a/T13c)
+    final canApplyNow = await RuleChangeGate.requestChange(
+      context: context,
+      storage: storage,
+      nativeBridge: nativeBridge,
+      oldRule: oldSnap,
+      newRule: null,
+      kind: PendingChangeKind.deleteQuota,
+      targetLabel: quota.groupName,
+      oldJson: RulePayloadCodec.encodeQuota(quota),
+      newJson: null,
+    );
+
+    if (!canApplyNow) {
+      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+      _initData();
       return;
     }
 
-    final goalInfo = (quota.focusGoal != null && quota.focusGoal!.trim().isNotEmpty)
-        ? '\n\n🎯 Tujuan awalmu: "${quota.focusGoal!.trim()}"'
-        : '';
-
+    if (!mounted) return;
     final confirmed = await JedaBottomSheet.showConfirmation(
       context: context,
-      title: 'Gunakan Kuota Hapus (1x / 4 Hari)?',
-      message:
-          'Kamu hanya diperbolehkan menghapus 1 penguncian dalam rentang 4 hari. Jika kamu menghapus grup kuota "${quota.groupName}" sekarang, kamu tidak dapat menghapus penguncian lain selama 4 hari ke depan.$goalInfo',
+      title: 'Hapus Grup Kuota "${quota.groupName}"?',
+      message: isDemo
+          ? 'Kuota Mode Demo ini akan langsung dihapus tanpa mempengaruhi aturan nyata.'
+          : 'Aturan ini masih dalam masa tenggang 5 menit dan dapat langsung dihapus.',
       confirmLabel: 'Ya, Hapus',
       cancelLabel: 'Tetap Fokus',
       isDestructive: true,
-      icon: Icons.psychology_outlined,
+      icon: Icons.delete_outline_rounded,
     );
 
     if (confirmed == true && mounted) {
-      final nativeBridge = ref.read(nativeBridgeServiceProvider);
-
       await storage.removeQuota(quota.id);
-      await storage.recordLockDeletion();
       final activeRules = storage.getActiveRules();
       await nativeBridge.updateBlockedList(activeRules);
 
@@ -1335,17 +1244,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
       _loadLocalDataSync();
       setState(() {});
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Grup kuota "${quota.groupName}" dihapus. Kuota hapus berikutnya tersedia dalam 4 hari.',
-            ),
-            backgroundColor: JedaColors.primaryDark,
-          ),
-        );
-      }
+      _initData();
     }
   }
 
@@ -1381,6 +1280,12 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 0. PENDING CHANGE CARD (T13c fail-closed confirmation / cancel)
+              if (_activePendingChange != null) ...[
+                _buildPendingChangeCard(_activePendingChange!),
+                const SizedBox(height: 16),
+              ],
+
               // 1. HERO STATUS CARD (Fokus visual utama)
               _buildHeroStatus(isAnyAppActivelyBlocked, activelyBlockingLocks, exhaustedQuotas),
 
@@ -1436,6 +1341,89 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPendingChangeCard(PendingChange pending) {
+    final isAwaitingConfirm = pending.status == PendingChangeStatus.awaitingConfirmation;
+    final isKomitmen = pending.modeAtRequest == 'komitmen';
+    final effectiveLocal = DateFormat('dd MMM, HH:mm').format(pending.effectiveAtUtc.toLocal());
+    final actionLabel = (pending.kind == PendingChangeKind.deleteLock ||
+            pending.kind == PendingChangeKind.deleteQuota)
+        ? 'menghapus'
+        : 'mengubah';
+
+    return JedaCard(
+      backgroundColor: JedaColors.surfaceSecondary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.hourglass_top_rounded, color: JedaColors.warning, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isAwaitingConfirm
+                      ? 'Konfirmasi Pelonggaran — ${pending.targetLabel}'
+                      : isKomitmen
+                          ? 'Menunggu Orang Terpercaya — ${pending.targetLabel}'
+                          : 'Permintaan Pending — ${pending.targetLabel}',
+                  style: JedaTypography.labelBold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            isAwaitingConfirm
+                ? 'Kamu minta $actionLabel "${pending.targetLabel}" karena "${pending.reason}". Masih ingin?'
+                : isKomitmen
+                    ? 'Mode Komitmen: butuh persetujuan Orang Terpercaya sebelum diterapkan. Alasan: "${pending.reason}"'
+                    : 'Aturan lama tetap aktif hingga $effectiveLocal. Alasan: "${pending.reason}"',
+            style: JedaTypography.caption.copyWith(color: JedaColors.textPrimary, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (isAwaitingConfirm && !isKomitmen) ...[
+                Expanded(
+                  child: JedaButton(
+                    label: 'Konfirmasi',
+                    variant: JedaButtonVariant.primary,
+                    onPressed: () async {
+                      final storage = ref.read(storageServiceProvider);
+                      final nativeBridge = ref.read(nativeBridgeServiceProvider);
+                      final nowUtc = await nativeBridge.getTrustedNowUtc();
+                      final applied = await storage.applyConfirmedPendingChange(nowUtc);
+                      if (applied) {
+                        final rules = storage.getActiveRules();
+                        if (rules.isNotEmpty) {
+                          await nativeBridge.updateBlockedList(rules);
+                        } else {
+                          await nativeBridge.stopMonitoring();
+                        }
+                      }
+                      _initData();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: JedaButton(
+                  label: 'Batalkan',
+                  variant: JedaButtonVariant.ghost,
+                  onPressed: () async {
+                    await ref.read(storageServiceProvider).cancelActivePendingChange();
+                    _initData();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

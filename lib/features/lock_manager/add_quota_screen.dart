@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/models/pending_change.dart';
 import '../../core/models/quota_entry.dart';
+import '../../core/policy/rule_change_gate.dart';
+import '../../core/policy/rule_policy.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/jeda_colors.dart';
@@ -145,7 +148,30 @@ class _AddQuotaScreenState extends ConsumerState<AddQuotaScreen> {
       activeEmergencyUntil: widget.editingQuota?.activeEmergencyUntil,
       focusGoal: goalText.isNotEmpty ? goalText : null,
       description: descText.isNotEmpty ? descText : null,
+      createdAt: widget.editingQuota?.createdAt ?? DateTime.now().toUtc(),
     );
+
+    if (_isEditMode && widget.editingQuota != null) {
+      final oldQuota = widget.editingQuota!;
+      final isDemo = storage.isDemoLock(oldQuota.id);
+      final oldSnap = RuleSnapshot.fromQuotaEntry(oldQuota, isDemo: isDemo);
+      final newSnap = RuleSnapshot.fromQuotaEntry(entry, isDemo: isDemo);
+      final canApplyNow = await RuleChangeGate.requestChange(
+        context: context,
+        storage: storage,
+        nativeBridge: ref.read(nativeBridgeServiceProvider),
+        oldRule: oldSnap,
+        newRule: newSnap,
+        kind: PendingChangeKind.editQuota,
+        targetLabel: oldQuota.groupName,
+        oldJson: RulePayloadCodec.encodeQuota(oldQuota),
+        newJson: RulePayloadCodec.encodeQuota(entry),
+      );
+      if (!canApplyNow) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
+    }
 
     await storage.addQuota(entry);
 
