@@ -64,10 +64,9 @@ void main() async {
   Hive.registerAdapter(LockEntryAdapter());
   Hive.registerAdapter(QuotaEntryAdapter());
 
-  // Initialize Storage Service
+  // Initialize Storage Service (expired locks are cleaned in Dashboard using ClockGuard trustedNow)
   final storageService = StorageService();
   await storageService.init();
-  await storageService.cleanExpiredLocks();
   
   runApp(ProviderScope(
     overrides: [

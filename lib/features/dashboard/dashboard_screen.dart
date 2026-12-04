@@ -229,18 +229,27 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   Future<void> _initData() async {
     final storage = ref.read(storageServiceProvider);
-    await storage.cleanExpiredLocks();
+    final nativeBridge = ref.read(nativeBridgeServiceProvider);
+
+    // Fetch ClockGuard monotonic trustedNow FIRST so tampered device clocks never expire/reset rules
+    final nowUtc = await nativeBridge.getTrustedNowUtc();
+    _trustedAnchorUtc = nowUtc;
+    _trustedElapsed
+      ..reset()
+      ..start();
+    _pendingRefreshTriggered = false;
+
+    await storage.cleanExpiredLocks(nowUtc: nowUtc);
 
     try {
-      final nativeBridge = ref.read(nativeBridgeServiceProvider);
       final nativeUsage = await nativeBridge.getNativeQuotaUsage();
       if (nativeUsage.isNotEmpty) {
-        await storage.syncNativeQuotaUsage(nativeUsage);
+        await storage.syncNativeQuotaUsage(nativeUsage, nowUtc: nowUtc);
       }
     } catch (_) {}
-    
-    final active = await storage.getActiveLocks();
-    final quotaList = await storage.getAllQuotas();
+
+    final active = await storage.getActiveLocks(nowUtc: nowUtc);
+    final quotaList = await storage.getAllQuotas(nowUtc: nowUtc);
     final hours = await storage.getTotalHoursSaved();
     int streak = await storage.getStreakDays();
 
@@ -256,10 +265,10 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     }
 
     // Immediately sync local rules to Android Native so blocking never waits on network latency
-    final rules = storage.getActiveRules();
+    final rules = storage.getActiveRules(nowUtc: nowUtc);
     if (rules.isNotEmpty) {
-      await ref.read(nativeBridgeServiceProvider).startMonitoring(rules);
-      await ref.read(nativeBridgeServiceProvider).updateBlockedList(rules);
+      await nativeBridge.startMonitoring(rules);
+      await nativeBridge.updateBlockedList(rules);
     }
 
     // Remote sync in background without blocking local UI presentation
@@ -326,8 +335,6 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     }
 
     // T13c fail-closed refresh of PendingChange on init/resume using ClockGuard trustedNow
-    final nativeBridge = ref.read(nativeBridgeServiceProvider);
-    final nowUtc = await nativeBridge.getTrustedNowUtc();
     final refreshedPending = await storage.refreshPendingChangeStatus(nowUtc);
     // Resilience check: detect service downtime gap while active rules existed
     final downtime = await nativeBridge.checkServiceDowntime();
@@ -336,11 +343,6 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             ? downtime['message'] as String
             : null;
     if (mounted) {
-      _trustedAnchorUtc = nowUtc;
-      _trustedElapsed
-        ..reset()
-        ..start();
-      _pendingRefreshTriggered = false;
       setState(() {
         _activePendingChange = refreshedPending;
         if (detectedDowntimeMsg != null) {
@@ -693,7 +695,8 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   void _showLockDetailModal(LockEntry lock) {
     final isScheduled = lock.isScheduled;
-    final isCurrentlyBlocking = lock.isCurrentlyBlocking;
+    final trustedNow = _currentTrustedNowUtc();
+    final isCurrentlyBlocking = lock.isCurrentlyBlockingAt(trustedNow);
     final intervals = lock.allIntervals;
     final storage = ref.read(storageServiceProvider);
     final canDeleteNow = storage.canDeleteLockNow(itemId: lock.id);
@@ -774,9 +777,9 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                       )
                     else
                       JedaBadge(
-                        label: !lock.isExpired ? 'Fokus Berjalan' : 'Selesai',
-                        variant: !lock.isExpired ? JedaBadgeVariant.success : JedaBadgeVariant.neutral,
-                        icon: !lock.isExpired ? Icons.lock_outline : Icons.check_circle_outline,
+                        label: !lock.isExpiredAt(trustedNow) ? 'Fokus Berjalan' : 'Selesai',
+                        variant: !lock.isExpiredAt(trustedNow) ? JedaBadgeVariant.success : JedaBadgeVariant.neutral,
+                        icon: !lock.isExpiredAt(trustedNow) ? Icons.lock_outline : Icons.check_circle_outline,
                       ),
                   ],
                 ),
@@ -824,7 +827,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                         const Divider(height: 20, color: JedaColors.border),
                         _buildDetailRow(
                           label: 'Sisa Waktu',
-                          value: _formatDuration(lock.remaining),
+                          value: _formatDuration(lock.remainingAt(trustedNow)),
                           icon: Icons.alarm,
                           valueColor: JedaColors.primaryDark,
                           isBold: true,
@@ -969,7 +972,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       isDemo: isDemo,
       isChallengeLinked: _activeChallengePackages.contains(lock.packageName),
     );
-    final activeWindowEndUtc = !lock.isScheduled && !lock.isExpired ? lock.endTime.toUtc() : null;
+    final activeWindowEndUtc = !lock.isScheduled && !lock.isExpiredAt(_currentTrustedNowUtc()) ? lock.endTime.toUtc() : null;
 
     // Unified single policy gate (T13a/T13c): handles challenge-block, grace period, 4-day cooldown, & PendingChange
     final canApplyNow = await RuleChangeGate.requestChange(
@@ -1301,7 +1304,8 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final authState = ref.watch(authStateProvider);
     final displayStreak = authState.value?.currentStreakDays ?? _streakDays;
 
-    final activelyBlockingLocks = _activeLocks.where((l) => l.isCurrentlyBlocking).toList();
+    final trustedNow = _currentTrustedNowUtc();
+    final activelyBlockingLocks = _activeLocks.where((l) => l.isCurrentlyBlockingAt(trustedNow)).toList();
     final exhaustedQuotas = _quotas.where((q) => q.isCurrentlyBlocking).toList();
     final isAnyAppActivelyBlocked = activelyBlockingLocks.isNotEmpty || exhaustedQuotas.isNotEmpty;
 
@@ -1738,7 +1742,8 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   Widget _buildLockCard(LockEntry lock) {
     final isScheduled = lock.isScheduled;
-    final isCurrentlyActive = lock.isCurrentlyBlocking;
+    final trustedNow = _currentTrustedNowUtc();
+    final isCurrentlyActive = lock.isCurrentlyBlockingAt(trustedNow);
 
     return JedaCard(
       onTap: () => _showLockDetailModal(lock),
@@ -1759,7 +1764,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                 Text(
                   isScheduled
                       ? 'Jadwal: ${lock.schedulePreviewText}'
-                      : 'Detoks sisa: ${_formatDuration(lock.remaining)}',
+                      : 'Detoks sisa: ${_formatDuration(lock.remainingAt(trustedNow))}',
                   style: JedaTypography.caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1789,7 +1794,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             const Icon(Icons.chevron_right, size: 18, color: JedaColors.textTertiary),
           ] else ...[
             Text(
-              _formatDuration(lock.remaining),
+              _formatDuration(lock.remainingAt(trustedNow)),
               style: JedaTypography.labelBold.copyWith(color: JedaColors.primaryDark),
             ),
             const SizedBox(width: 6),

@@ -135,6 +135,9 @@ class _AddQuotaScreenState extends ConsumerState<AddQuotaScreen> {
     final goalText = _goalController.text.trim();
     final descText = _descriptionController.text.trim();
 
+    final trustedNowUtc = await ref.read(nativeBridgeServiceProvider).getTrustedNowUtc();
+    if (!mounted) return;
+    final trustedNowLocal = trustedNowUtc.toLocal();
     final entry = QuotaEntry(
       id: widget.editingQuota?.id ?? const Uuid().v4(),
       groupName: groupName,
@@ -142,13 +145,13 @@ class _AddQuotaScreenState extends ConsumerState<AddQuotaScreen> {
       appNames: _selectedPackageNames.map((pkg) => _selectedAppNames[pkg] ?? pkg).toList(),
       dailyQuotaMinutes: _quotaMinutes,
       usedTodaySeconds: widget.editingQuota?.usedTodaySeconds ?? 0,
-      lastResetDate: widget.editingQuota?.lastResetDate ?? DateTime.now(),
+      lastResetDate: widget.editingQuota?.lastResetDate ?? trustedNowLocal,
       emergencyTickets: widget.editingQuota?.emergencyTickets ?? 2,
-      lastTicketResetDate: widget.editingQuota?.lastTicketResetDate ?? DateTime.now(),
+      lastTicketResetDate: widget.editingQuota?.lastTicketResetDate ?? trustedNowLocal,
       activeEmergencyUntil: widget.editingQuota?.activeEmergencyUntil,
       focusGoal: goalText.isNotEmpty ? goalText : null,
       description: descText.isNotEmpty ? descText : null,
-      createdAt: widget.editingQuota?.createdAt ?? DateTime.now().toUtc(),
+      createdAt: widget.editingQuota?.createdAt ?? trustedNowUtc,
     );
 
     if (_isEditMode && widget.editingQuota != null) {

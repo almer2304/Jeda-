@@ -70,9 +70,15 @@ class LockEntry {
 
   DateTime get endTime => startTime.add(Duration(hours: durationHours));
 
-  bool get isExpired => isScheduled ? false : DateTime.now().isAfter(endTime);
+  bool isExpiredAt(DateTime nowUtc) =>
+      isScheduled ? false : nowUtc.toUtc().isAfter(endTime.toUtc());
 
-  Duration get remaining => isScheduled ? Duration.zero : endTime.difference(DateTime.now());
+  Duration remainingAt(DateTime nowUtc) =>
+      isScheduled ? Duration.zero : endTime.toUtc().difference(nowUtc.toUtc());
+
+  bool get isExpired => isExpiredAt(DateTime.now().toUtc());
+
+  Duration get remaining => remainingAt(DateTime.now().toUtc());
 
   /// Returns all intervals configured for this lock entry.
   /// Seamlessly bridges multi-interval entries and legacy single-interval entries.
@@ -115,15 +121,18 @@ class LockEntry {
     return intervals.any((i) => i.isCurrentlyActive());
   }
 
-  /// True if the entry is currently enforcing a block right now.
-  bool get isCurrentlyBlocking {
+  /// True if the entry is currently enforcing a block at [nowUtc].
+  bool isCurrentlyBlockingAt(DateTime nowUtc) {
     if (!isActive) return false;
     if (isScheduled) {
-      return isScheduledActiveNow;
-    } else {
-      return !isExpired;
+      final local = nowUtc.toLocal();
+      return allIntervals.any((i) => i.isCurrentlyActive(local));
     }
+    return !isExpiredAt(nowUtc);
   }
+
+  /// True if the entry is currently enforcing a block right now.
+  bool get isCurrentlyBlocking => isCurrentlyBlockingAt(DateTime.now().toUtc());
 
   /// Formatted schedule preview for UI display.
   String get schedulePreviewText {

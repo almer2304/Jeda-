@@ -53,13 +53,14 @@ class StorageService {
     await unmarkDemoItem(id);
   }
 
-  Future<List<LockEntry>> getActiveLocks() async {
-    return getActiveLocksSync();
+  Future<List<LockEntry>> getActiveLocks({DateTime? nowUtc}) async {
+    return getActiveLocksSync(nowUtc: nowUtc);
   }
 
-  List<LockEntry> getActiveLocksSync() {
+  List<LockEntry> getActiveLocksSync({DateTime? nowUtc}) {
     try {
-      return _lockBox.values.where((entry) => entry.isActive && !entry.isExpired).toList();
+      final now = (nowUtc ?? DateTime.now().toUtc()).toUtc();
+      return _lockBox.values.where((entry) => entry.isActive && !entry.isExpiredAt(now)).toList();
     } catch (_) {
       return [];
     }
@@ -73,9 +74,10 @@ class StorageService {
     }
   }
 
-  Future<void> cleanExpiredLocks() async {
+  Future<void> cleanExpiredLocks({DateTime? nowUtc}) async {
+    final now = (nowUtc ?? DateTime.now().toUtc()).toUtc();
     final expiredLocks = _lockBox.values
-        .where((entry) => entry.isActive && !entry.isScheduled && entry.isExpired)
+        .where((entry) => entry.isActive && !entry.isScheduled && entry.isExpiredAt(now))
         .toList();
     for (var lock in expiredLocks) {
       lock.isActive = false;
@@ -97,16 +99,16 @@ class StorageService {
     await unmarkDemoItem(id);
   }
 
-  Future<List<QuotaEntry>> getAllQuotas() async {
+  Future<List<QuotaEntry>> getAllQuotas({DateTime? nowUtc}) async {
     final list = _quotaBox.values.toList();
     for (var entry in list) {
-      await _checkAndResetQuota(entry);
+      await _checkAndResetQuota(entry, nowUtc: nowUtc);
     }
     return list;
   }
 
-  Future<bool> _checkAndResetQuota(QuotaEntry entry) async {
-    final now = DateTime.now();
+  Future<bool> _checkAndResetQuota(QuotaEntry entry, {DateTime? nowUtc}) async {
+    final now = (nowUtc ?? DateTime.now().toUtc()).toLocal();
     bool needsSave = false;
     bool wasReset = false;
 
@@ -143,9 +145,9 @@ class StorageService {
     }
   }
 
-  Future<void> syncNativeQuotaUsage(Map<String, int> nativeUsage) async {
+  Future<void> syncNativeQuotaUsage(Map<String, int> nativeUsage, {DateTime? nowUtc}) async {
     for (var entry in _quotaBox.values) {
-      final wasReset = await _checkAndResetQuota(entry);
+      final wasReset = await _checkAndResetQuota(entry, nowUtc: nowUtc);
       if (wasReset) {
         // If quota was reset for the new day in Flutter, keep usedTodaySeconds at 0
         continue;
@@ -177,11 +179,12 @@ class StorageService {
     return false;
   }
 
-  List<Map<String, dynamic>> getActiveRules() {
+  List<Map<String, dynamic>> getActiveRules({DateTime? nowUtc}) {
     final rules = <Map<String, dynamic>>[];
+    final trustedUtc = (nowUtc ?? DateTime.now().toUtc()).toUtc();
 
     // 1. LockEntry rules
-    for (final entry in _lockBox.values.where((entry) => entry.isActive && !entry.isExpired)) {
+    for (final entry in _lockBox.values.where((entry) => entry.isActive && !entry.isExpiredAt(trustedUtc))) {
       if (entry.isScheduled) {
         for (final interval in entry.allIntervals) {
           final javaDays = interval.days.map((d) => d == 7 ? 1 : d + 1).toList();
@@ -219,10 +222,10 @@ class StorageService {
     }
 
     // 2. QuotaEntry rules
-    final now = DateTime.now();
+    final now = trustedUtc.toLocal();
     final todayStr = "${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
     for (var entry in _quotaBox.values) {
-      _checkAndResetQuota(entry);
+      _checkAndResetQuota(entry, nowUtc: trustedUtc);
       for (var pkg in entry.packageNames) {
         rules.add({
           "packageName": pkg,

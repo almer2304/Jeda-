@@ -287,12 +287,14 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
     final goalText = _goalController.text.trim();
     final descText = _descriptionController.text.trim();
 
+    final trustedNowLocal = (await ref.read(nativeBridgeServiceProvider).getTrustedNowUtc()).toLocal();
+    if (!mounted) return;
     final entry = LockEntry(
       id: widget.editingLock?.id ?? const Uuid().v4(),
       packageName: _selectedApp!['packageName'],
       appName: _selectedApp!['name'],
       appIconBytes: widget.editingLock?.appIconBytes ?? [],
-      startTime: _isEditMode && !_isScheduled ? DateTime.now() : (widget.editingLock?.startTime ?? DateTime.now()),
+      startTime: _isEditMode && !_isScheduled ? trustedNowLocal : (widget.editingLock?.startTime ?? trustedNowLocal),
       durationHours: _isScheduled ? 0 : _calculateTotalHours(),
       isScheduled: _isScheduled,
       scheduledStart: primaryInterval?.start,
