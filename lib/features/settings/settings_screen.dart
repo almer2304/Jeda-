@@ -318,10 +318,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         size: 20,
                       ),
                       title: const Text('Baterai tanpa batasan (terdeteksi)', style: JedaTypography.body),
-                      trailing: JedaBadge(
-                        label: batteryOk ? 'Aktif' : 'Belum',
-                        variant: batteryOk ? JedaBadgeVariant.success : JedaBadgeVariant.warning,
-                      ),
+                      trailing: batteryOk
+                          ? const JedaBadge(
+                              label: 'Aktif',
+                              variant: JedaBadgeVariant.success,
+                            )
+                          : TextButton(
+                              onPressed: () async {
+                                await ref.read(nativeBridgeServiceProvider).openSettingsFor('battery');
+                                Future.delayed(const Duration(seconds: 1), _refreshPermissions);
+                              },
+                              child: const Text(
+                                'Aktifkan',
+                                style: TextStyle(color: JedaColors.warning, fontWeight: FontWeight.w600),
+                              ),
+                            ),
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -338,10 +349,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             : 'Opsional: tidak membaca isi layar, hanya event pergantian jendela untuk paket terkunci; membantu sistem membangunkan proses pasca-reboot.',
                         style: JedaTypography.caption,
                       ),
-                      trailing: JedaBadge(
-                        label: precisionOk ? 'Aktif' : 'Opsional',
-                        variant: precisionOk ? JedaBadgeVariant.success : JedaBadgeVariant.neutral,
-                      ),
+                      trailing: precisionOk
+                          ? const JedaBadge(
+                              label: 'Aktif',
+                              variant: JedaBadgeVariant.success,
+                            )
+                          : TextButton(
+                              onPressed: () async {
+                                final confirm = await _showOptInPermissionDialog(
+                                  title: 'Aktifkan Mode Presisi (Opsional)?',
+                                  why: 'Mempercepat deteksi pembukaan aplikasi terkunci dan membantu sistem membangunkan Jeda pasca-reboot.',
+                                  whatWeDo: 'Hanya menerima event perpindahan nama paket untuk aplikasi yang kamu kunci.',
+                                  whatWeDont: 'Tidak membaca isi layar, teks, chat, atau sandi (canRetrieveWindowContent = false).',
+                                );
+                                if (confirm != true) return;
+                                await ref.read(nativeBridgeServiceProvider).openSettingsFor('accessibility');
+                                Future.delayed(const Duration(seconds: 1), _refreshPermissions);
+                              },
+                              child: const Text(
+                                'Aktifkan',
+                                style: TextStyle(color: JedaColors.primary, fontWeight: FontWeight.w600),
+                              ),
+                            ),
                     ),
                     const Divider(height: 1),
                     CheckboxListTile(
