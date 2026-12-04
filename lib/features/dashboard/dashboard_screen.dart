@@ -139,7 +139,17 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   int _streakDays = 0;
   PendingChange? _activePendingChange;
   String? _downtimeBannerMessage;
+  DateTime? _trustedAnchorUtc;
+  final Stopwatch _trustedElapsed = Stopwatch();
+  bool _pendingRefreshTriggered = false;
   final Set<String> _activeChallengePackages = {};
+
+  DateTime _currentTrustedNowUtc() {
+    if (_trustedAnchorUtc != null && _trustedElapsed.isRunning) {
+      return _trustedAnchorUtc!.add(_trustedElapsed.elapsed);
+    }
+    return DateTime.now().toUtc();
+  }
 
   @override
   void initState() {
@@ -326,18 +336,31 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             ? downtime['message'] as String
             : null;
     if (mounted) {
+      _trustedAnchorUtc = nowUtc;
+      _trustedElapsed
+        ..reset()
+        ..start();
+      _pendingRefreshTriggered = false;
       setState(() {
         _activePendingChange = refreshedPending;
         if (detectedDowntimeMsg != null) {
           _downtimeBannerMessage = detectedDowntimeMsg;
         }
       });
+      _updateCountdownTimer();
     }
   }
 
   void _updateCountdownTimer() {
-    final hasActiveCountdowns = _activeLocks.any((l) => l.isActive && !l.isScheduled);
-    if (hasActiveCountdowns) {
+    bool needsTimer() {
+      final hasDirect = _activeLocks.any((l) => l.isActive && !l.isScheduled);
+      final hasPendingWait = _activePendingChange != null &&
+          _activePendingChange!.status == PendingChangeStatus.pending &&
+          _activePendingChange!.modeAtRequest == 'mandiri';
+      return hasDirect || hasPendingWait;
+    }
+
+    if (needsTimer()) {
       if (_countdownTimer == null || !_countdownTimer!.isActive) {
         _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
           if (!mounted) {
@@ -345,8 +368,17 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             _countdownTimer = null;
             return;
           }
-          final stillHasActive = _activeLocks.any((l) => l.isActive && !l.isScheduled);
-          if (!stillHasActive) {
+          final pending = _activePendingChange;
+          if (pending != null &&
+              pending.status == PendingChangeStatus.pending &&
+              pending.modeAtRequest == 'mandiri' &&
+              !_pendingRefreshTriggered &&
+              !_currentTrustedNowUtc().isBefore(pending.effectiveAtUtc)) {
+            _pendingRefreshTriggered = true;
+            _initData();
+            return;
+          }
+          if (!needsTimer()) {
             timer.cancel();
             _countdownTimer = null;
           }
@@ -1389,6 +1421,12 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final isAwaitingConfirm = pending.status == PendingChangeStatus.awaitingConfirmation;
     final isKomitmen = pending.modeAtRequest == 'komitmen';
     final effectiveLocal = DateFormat('dd MMM, HH:mm').format(pending.effectiveAtUtc.toLocal());
+    final remaining = pending.effectiveAtUtc.difference(_currentTrustedNowUtc());
+    final remainingLabel = remaining.isNegative
+        ? '0d'
+        : remaining.inHours > 0
+            ? '${remaining.inHours}j ${remaining.inMinutes % 60}m ${remaining.inSeconds % 60}d'
+            : '${remaining.inMinutes}m ${remaining.inSeconds % 60}d';
     final actionLabel = (pending.kind == PendingChangeKind.deleteLock ||
             pending.kind == PendingChangeKind.deleteQuota)
         ? 'menghapus'
@@ -1415,6 +1453,27 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
               ),
             ],
           ),
+          if (!isAwaitingConfirm && !isKomitmen) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: const BoxDecoration(
+                color: JedaColors.warningSoft,
+                borderRadius: JedaRadii.borderR8,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.timer_outlined, size: 15, color: JedaColors.warning),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Sisa waktu tunggu: $remainingLabel',
+                    style: JedaTypography.labelBold.copyWith(color: JedaColors.warning, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             isAwaitingConfirm
