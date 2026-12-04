@@ -22,16 +22,24 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isDemoMode = false;
   bool _isCloudRuleSyncEnabled = false;
+  bool _autostartConfirmed = false;
+  bool _recentsLockConfirmed = false;
+  String _manufacturer = '';
   Future<Map<String, bool>>? _permissionsFuture;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
+    Future.microtask(() async {
       final storage = ref.read(storageServiceProvider);
+      final devInfo = await ref.read(nativeBridgeServiceProvider).getDeviceManufacturer();
+      if (!mounted) return;
       setState(() {
         _isDemoMode = storage.isDemoMode();
         _isCloudRuleSyncEnabled = storage.isCloudRuleSyncEnabled();
+        _autostartConfirmed = storage.isAutostartConfirmed();
+        _recentsLockConfirmed = storage.isRecentsLockConfirmed();
+        _manufacturer = devInfo['manufacturer'] ?? '';
       });
       _refreshPermissions();
       ref.read(authStateProvider.notifier).checkCurrentUser();
@@ -289,7 +297,83 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          const VendorAutostartGuideCard(),
+          _buildSectionHeader('Ketahanan Latar Belakang'),
+          JedaCard(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: FutureBuilder<Map<String, bool>>(
+              future: _permissionsFuture,
+              builder: (context, snapshot) {
+                final perms = snapshot.data ?? {};
+                final batteryOk = perms['battery'] ?? false;
+                final precisionOk = perms['accessibility'] ?? false;
+                final strictOem = VendorAutostartGuideCard.isStrictOem(_manufacturer);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        batteryOk ? Icons.check_circle_outlined : Icons.info_outline,
+                        color: batteryOk ? JedaColors.success : JedaColors.warning,
+                        size: 20,
+                      ),
+                      title: const Text('Baterai tanpa batasan (terdeteksi)', style: JedaTypography.body),
+                      trailing: JedaBadge(
+                        label: batteryOk ? 'Aktif' : 'Belum',
+                        variant: batteryOk ? JedaBadgeVariant.success : JedaBadgeVariant.warning,
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        precisionOk ? Icons.check_circle_outlined : Icons.bolt_outlined,
+                        color: precisionOk ? JedaColors.success : JedaColors.textSecondary,
+                        size: 20,
+                      ),
+                      title: const Text('Mode Presisi / Accessibility (terdeteksi)', style: JedaTypography.body),
+                      subtitle: Text(
+                        strictOem
+                            ? 'Disarankan (opsional) untuk perangkat ${_manufacturer.toUpperCase()}: tidak membaca isi layar atau teks—hanya menerima event pergantian jendela untuk paket terkunci. Manfaat: sistem otomatis membangunkan proses Jeda pasca-reboot.'
+                            : 'Opsional: tidak membaca isi layar, hanya event pergantian jendela untuk paket terkunci; membantu sistem membangunkan proses pasca-reboot.',
+                        style: JedaTypography.caption,
+                      ),
+                      trailing: JedaBadge(
+                        label: precisionOk ? 'Aktif' : 'Opsional',
+                        variant: precisionOk ? JedaBadgeVariant.success : JedaBadgeVariant.neutral,
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    CheckboxListTile(
+                      dense: true,
+                      value: _autostartConfirmed,
+                      activeColor: JedaColors.primary,
+                      title: const Text('Autostart / Mulai Otomatis sudah dicek (manual)', style: JedaTypography.body),
+                      onChanged: (val) async {
+                        final v = val ?? false;
+                        await ref.read(storageServiceProvider).setAutostartConfirmed(v);
+                        if (mounted) setState(() => _autostartConfirmed = v);
+                      },
+                    ),
+                    const Divider(height: 1),
+                    CheckboxListTile(
+                      dense: true,
+                      value: _recentsLockConfirmed,
+                      activeColor: JedaColors.primary,
+                      title: const Text('Jeda dikunci di Recent Apps (manual)', style: JedaTypography.body),
+                      onChanged: (val) async {
+                        final v = val ?? false;
+                        await ref.read(storageServiceProvider).setRecentsLockConfirmed(v);
+                        if (mounted) setState(() => _recentsLockConfirmed = v);
+                      },
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          VendorAutostartGuideCard(detectedManufacturer: _manufacturer),
 
           const SizedBox(height: 24),
           _buildSectionHeader('Mode Demo (Evaluasi)'),

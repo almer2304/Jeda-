@@ -446,6 +446,21 @@ class StorageService {
     await _statsBox.put('cloud_rule_sync_enabled', enabled);
   }
 
+  /// Manual resilience checklist confirmations (Panel Ketahanan).
+  bool isAutostartConfirmed() =>
+      (_statsBox.get('resilience_autostart_confirmed', defaultValue: false) as bool?) ?? false;
+
+  Future<void> setAutostartConfirmed(bool value) async {
+    await _statsBox.put('resilience_autostart_confirmed', value);
+  }
+
+  bool isRecentsLockConfirmed() =>
+      (_statsBox.get('resilience_recents_lock_confirmed', defaultValue: false) as bool?) ?? false;
+
+  Future<void> setRecentsLockConfirmed(bool value) async {
+    await _statsBox.put('resilience_recents_lock_confirmed', value);
+  }
+
   bool canDeleteLockNow({String? itemId}) {
     // Only locks explicitly created in Demo Mode bypass cooldown; real locks are never affected
     if (itemId != null && isDemoLock(itemId)) return true;

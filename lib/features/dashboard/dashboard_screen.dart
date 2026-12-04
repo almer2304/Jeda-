@@ -133,6 +133,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   int _hoursSaved = 0;
   int _streakDays = 0;
   PendingChange? _activePendingChange;
+  String? _downtimeBannerMessage;
   final Set<String> _activeChallengePackages = {};
 
   @override
@@ -310,11 +311,21 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     }
 
     // T13c fail-closed refresh of PendingChange on init/resume using ClockGuard trustedNow
-    final nowUtc = await ref.read(nativeBridgeServiceProvider).getTrustedNowUtc();
+    final nativeBridge = ref.read(nativeBridgeServiceProvider);
+    final nowUtc = await nativeBridge.getTrustedNowUtc();
     final refreshedPending = await storage.refreshPendingChangeStatus(nowUtc);
+    // Resilience check: detect service downtime gap while active rules existed
+    final downtime = await nativeBridge.checkServiceDowntime();
+    final detectedDowntimeMsg =
+        (downtime != null && downtime['detected'] == true && (downtime['message'] as String?)?.isNotEmpty == true)
+            ? downtime['message'] as String
+            : null;
     if (mounted) {
       setState(() {
         _activePendingChange = refreshedPending;
+        if (detectedDowntimeMsg != null) {
+          _downtimeBannerMessage = detectedDowntimeMsg;
+        }
       });
     }
   }
@@ -1280,7 +1291,31 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 0. PENDING CHANGE CARD (T13c fail-closed confirmation / cancel)
+              // 0a. NEUTRAL DOWNTIME NOTICE (ResilienceTracker)
+              if (_downtimeBannerMessage != null) ...[
+                JedaCard(
+                  backgroundColor: JedaColors.surfaceSecondary,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline_rounded, color: JedaColors.warning, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _downtimeBannerMessage!,
+                          style: JedaTypography.caption.copyWith(color: JedaColors.textPrimary),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () => setState(() => _downtimeBannerMessage = null),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              // 0b. PENDING CHANGE CARD (T13c fail-closed confirmation / cancel)
               if (_activePendingChange != null) ...[
                 _buildPendingChangeCard(_activePendingChange!),
                 const SizedBox(height: 16),

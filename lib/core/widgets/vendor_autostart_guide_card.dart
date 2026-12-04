@@ -3,7 +3,40 @@ import 'package:flutter/material.dart';
 /// Collapsible vendor-specific autostart and background-stability help card
 /// for Level 2 onboarding and Settings.
 class VendorAutostartGuideCard extends StatelessWidget {
-  const VendorAutostartGuideCard({super.key});
+  final String? detectedManufacturer;
+
+  const VendorAutostartGuideCard({super.key, this.detectedManufacturer});
+
+  static bool isStrictOem(String? manufacturer) {
+    final m = (manufacturer ?? '').toLowerCase();
+    return m.contains('itel') ||
+        m.contains('infinix') ||
+        m.contains('tecno') ||
+        m.contains('transsion') ||
+        m.contains('xiaomi') ||
+        m.contains('redmi') ||
+        m.contains('poco') ||
+        m.contains('oppo') ||
+        m.contains('realme') ||
+        m.contains('vivo') ||
+        m.contains('iqoo');
+  }
+
+  static bool _matchesVendor(String vendorName, String? manufacturer) {
+    final m = (manufacturer ?? '').toLowerCase();
+    if (m.isEmpty) return false;
+    final lower = vendorName.toLowerCase();
+    if (m.contains('itel') || m.contains('infinix') || m.contains('tecno') || m.contains('transsion')) {
+      return lower.contains('transsion');
+    }
+    if (m.contains('xiaomi') || m.contains('redmi') || m.contains('poco')) {
+      return lower.contains('xiaomi');
+    }
+    if (m.contains('oppo') || m.contains('realme')) return lower.contains('oppo');
+    if (m.contains('vivo') || m.contains('iqoo')) return lower.contains('vivo');
+    if (m.contains('samsung')) return lower.contains('samsung');
+    return false;
+  }
 
   static const List<Map<String, String>> _vendors = [
     {
@@ -65,20 +98,22 @@ class VendorAutostartGuideCard extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
           ),
           children: _vendors.map((v) {
+            final isDetected = _matchesVendor(v['name']!, detectedManufacturer);
             return Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF5F0E8),
+                  color: isDetected ? const Color(0xFFE7F0E2) : const Color(0xFFF5F0E8),
                   borderRadius: BorderRadius.circular(12),
+                  border: isDetected ? Border.all(color: const Color(0xFF4A6B3D), width: 1.2) : null,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      v['name']!,
+                      isDetected ? '${v['name']!} (Perangkatmu)' : v['name']!,
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,

@@ -131,6 +131,23 @@ class NativeBridgeService {
     return res ?? false;
   }
 
+  /// Checks whether AppMonitorService stopped longer than threshold while active rules existed.
+  Future<Map<String, dynamic>?> checkServiceDowntime() async {
+    final res = await _invokeSafe<Map<dynamic, dynamic>>('checkServiceDowntime');
+    if (res == null) return null;
+    return res.map((k, v) => MapEntry(k.toString(), v));
+  }
+
+  /// Returns device manufacturer & model (e.g. ITEL, Samsung, Xiaomi) for Ketahanan guidance.
+  Future<Map<String, String>> getDeviceManufacturer() async {
+    final res = await _invokeSafe<Map<dynamic, dynamic>>('getDeviceManufacturer');
+    if (res == null) return const {'manufacturer': '', 'model': ''};
+    return {
+      'manufacturer': (res['manufacturer'] ?? '').toString(),
+      'model': (res['model'] ?? '').toString(),
+    };
+  }
+
   Future<List<Map<String, dynamic>>> getInstalledApps() async {
     final appsList = await _invokeSafe<List<dynamic>>('getInstalledApps', fallback: const []);
     if (appsList == null) return [];
