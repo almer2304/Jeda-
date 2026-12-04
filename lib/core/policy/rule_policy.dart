@@ -321,18 +321,20 @@ class RulePolicy {
       );
     }
 
-    // Demo locks always apply immediately without affecting real rules or cooldown
-    if (oldRule.isDemo) {
+    // Demo locks: deleting is always immediate so evaluators are never stuck,
+    // while loosening edits go through shortened Mode Demo PendingChange (1m small / 2m big)
+    // without waiting 5-min grace or 4-day cooldown so T13 can be tested end-to-end.
+    if (oldRule.isDemo && newRule == null) {
       return RuleChangeDecision(
         action: RuleChangeAction.applyImmediate,
         loosenEvaluation: loosen,
-        message: 'Aturan Mode Demo dapat diubah atau dihapus langsung.',
+        message: 'Aturan Mode Demo dapat dihapus langsung kapan saja.',
       );
     }
 
-    // Grace period: changes within 5 minutes of creation apply immediately
+    // Grace period: changes within 5 minutes of creation apply immediately (non-demo only)
     // (null createdAt on legacy QuotaEntry means no grace period)
-    if (oldRule.createdAtUtc != null) {
+    if (!oldRule.isDemo && oldRule.createdAtUtc != null) {
       final age = nowUtc.difference(oldRule.createdAtUtc!);
       if (!age.isNegative &&
           age < const Duration(minutes: PolicyConstants.gracePeriodMinutes)) {
@@ -353,8 +355,8 @@ class RulePolicy {
       );
     }
 
-    // Unified 4-day cooldown between approved/applied loosenings
-    if (lastApprovedLoosenUtc != null) {
+    // Unified 4-day cooldown between approved/applied loosenings (non-demo only)
+    if (!oldRule.isDemo && lastApprovedLoosenUtc != null) {
       const minGap = Duration(days: PolicyConstants.loosenMinDaysBetweenApproved);
       final elapsed = nowUtc.difference(lastApprovedLoosenUtc);
       if (elapsed < minGap) {
@@ -369,9 +371,10 @@ class RulePolicy {
     }
 
     final isBig = loosen.severity == LoosenSeverity.big;
+    final effectiveDemoMode = isDemoMode || oldRule.isDemo;
     final waitDuration = PolicyConstants.loosenWaitDuration(
       isBig: isBig,
-      isDemoMode: isDemoMode,
+      isDemoMode: effectiveDemoMode,
     );
     final candidateEffective = nowUtc.add(waitDuration);
     final effectiveAtUtc = (activeWindowEndUtc != null && activeWindowEndUtc.isAfter(candidateEffective))

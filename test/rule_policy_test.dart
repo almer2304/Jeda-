@@ -235,22 +235,57 @@ void main() {
       expect(decision.action, RuleChangeAction.blockedByChallenge);
     });
 
-    test('Mode Demo shortens 24h -> 1m and 72h -> 2m', () {
+    test('Mode Demo shortens 24h -> 1m and 72h -> 2m for edits, while demo delete stays immediate', () {
+      final demoQuota = RuleSnapshot(
+        id: 'demo-q1',
+        ruleType: RuleType.quota,
+        packageNames: const {'com.instagram.android'},
+        isDemo: true,
+        createdAtUtc: baseNow, // freshly created still tests PendingChange in demo
+        dailyQuotaMinutes: 60,
+      );
+      final smallEdit = RuleSnapshot(
+        id: 'demo-q1',
+        ruleType: RuleType.quota,
+        packageNames: const {'com.instagram.android'},
+        isDemo: true,
+        createdAtUtc: baseNow,
+        dailyQuotaMinutes: 70, // ~14% -> SMALL (1 min)
+      );
+      final bigEdit = RuleSnapshot(
+        id: 'demo-q1',
+        ruleType: RuleType.quota,
+        packageNames: const {'com.instagram.android'},
+        isDemo: true,
+        createdAtUtc: baseNow,
+        dailyQuotaMinutes: 180, // ~67% -> BIG (2 min)
+      );
+
       final smallDemo = RulePolicy.evaluateRuleChange(
-        oldRule: makeQuota(60, createdAtUtc: oldCreated),
-        newRule: makeQuota(70, createdAtUtc: oldCreated),
+        oldRule: demoQuota,
+        newRule: smallEdit,
         nowUtc: baseNow,
         isDemoMode: true,
       );
+      expect(smallDemo.action, RuleChangeAction.requirePendingMandiri);
       expect(smallDemo.effectiveAtUtc, baseNow.add(const Duration(minutes: 1)));
 
       final bigDemo = RulePolicy.evaluateRuleChange(
-        oldRule: makeQuota(60, createdAtUtc: oldCreated),
+        oldRule: demoQuota,
+        newRule: bigEdit,
+        nowUtc: baseNow,
+        isDemoMode: true,
+      );
+      expect(bigDemo.action, RuleChangeAction.requirePendingMandiri);
+      expect(bigDemo.effectiveAtUtc, baseNow.add(const Duration(minutes: 2)));
+
+      final demoDelete = RulePolicy.evaluateRuleChange(
+        oldRule: demoQuota,
         newRule: null,
         nowUtc: baseNow,
         isDemoMode: true,
       );
-      expect(bigDemo.effectiveAtUtc, baseNow.add(const Duration(minutes: 2)));
+      expect(demoDelete.action, RuleChangeAction.applyImmediate);
     });
 
     test('Mode Komitmen requires trusted approval instead of Mandiri pending', () {

@@ -59,12 +59,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 children: [
                   Icon(Icons.science_outlined, size: 15, color: Colors.white),
                   SizedBox(width: 6),
-                  Text(
-                    'MODE DEMO • Kunci baru berdurasi 2 menit & dapat dibatalkan',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      'MODE DEMO • Tunggu 1–2 mnt & kunci demo bebas dihapus',
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
