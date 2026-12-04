@@ -309,7 +309,30 @@ class MainActivity : FlutterActivity() {
                     }
                     "getInstalledApps" -> {
                         // Query only launchable apps via <queries> (no QUERY_ALL_PACKAGES needed on Android 11+)
+                        // T14b safety: always exclude Jeda itself and phone/dialer apps from lock picker
                         val pm = packageManager
+                        val excludedPackages = HashSet<String>().apply {
+                            add(packageName)
+                            try {
+                                val tm = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+                                tm?.defaultDialerPackage?.let { add(it) }
+                            } catch (_: Exception) {}
+                            try {
+                                val dialIntent = Intent(Intent.ACTION_DIAL)
+                                val dialers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    pm.queryIntentActivities(
+                                        dialIntent,
+                                        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+                                    )
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    pm.queryIntentActivities(dialIntent, PackageManager.MATCH_ALL)
+                                }
+                                for (d in dialers) {
+                                    d.activityInfo?.packageName?.let { add(it) }
+                                }
+                            } catch (_: Exception) {}
+                        }
                         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_LAUNCHER)
                         }
@@ -326,7 +349,7 @@ class MainActivity : FlutterActivity() {
                         val appList = mutableListOf<Map<String, String>>()
                         for (info in resolveInfos) {
                             val pkg = info.activityInfo?.packageName ?: continue
-                            if (pkg == packageName || !seenPackages.add(pkg)) continue
+                            if (excludedPackages.contains(pkg) || !seenPackages.add(pkg)) continue
                             val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
                             appList.add(
                                 mapOf(

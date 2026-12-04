@@ -40,6 +40,17 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".UnlockRequestActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:theme="@style/NormalTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
@@ -124,6 +135,9 @@
         <intent>
             <action android:name="android.intent.action.DELETE" />
             <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
         </intent>
     </queries>
 </manifest>

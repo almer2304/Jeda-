@@ -1,8 +1,5 @@
 package com.mindfullock.app
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -23,12 +20,7 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.app.NotificationCompat
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class OverlayManager private constructor(context: Context) {
     private val appContext = context.applicationContext
@@ -50,8 +42,6 @@ class OverlayManager private constructor(context: Context) {
     @Volatile
     var lastBlockedPackageName = ""
         private set
-    @Volatile
-    private var lastAttemptIncrementTime = 0L
 
     companion object {
         @Volatile
@@ -128,7 +118,17 @@ class OverlayManager private constructor(context: Context) {
 
         val ruleInfo = BlockRulesManager.getRuleForPackage(packageName)
         val isQuota = ruleInfo?.optBoolean("isQuota", false) ?: false
-        val (dailyCount, didIncrementAttempt) = incrementAndGetDailyAttemptCount()
+        val isScheduled = ruleInfo?.optBoolean("isScheduled", false) ?: false
+        val isChallenge = ruleInfo?.optBoolean("isChallenge", false) ?: false
+        val isDemo = ruleInfo?.optBoolean("isDemo", false) ?: false
+        val isDetox = !isQuota && !isScheduled
+        val lockId = ruleInfo?.optString("quotaId")?.takeIf { it.isNotEmpty() }
+            ?: ruleInfo?.optString("intervalId")?.takeIf { it.isNotEmpty() }
+            ?: packageName
+        val expiredIntent = TemporaryPassManager.consumeExpiredPassIntent(appContext, packageName)
+        val grantedToday = TemporaryPassManager.getGrantedPassesToday(appContext)
+        val remainingPasses = TemporaryPassLogic.remainingPassesToday(grantedToday)
+        val streakLabel = TemporaryPassLogic.streakStatusLabel(grantedToday)
 
         try {
             val windowLayoutParams = WindowManager.LayoutParams(
@@ -235,17 +235,37 @@ class OverlayManager private constructor(context: Context) {
                 }
             }
 
-            val toleranceText = TextView(appContext).apply {
-                text = if (dailyCount < 5) {
-                    "🌱 Toleransi lupa hari ini: $dailyCount/4 kali (Streak fokusmu masih aman)"
-                } else {
-                    "⚠️ Batas toleransi terlampaui ($dailyCount kali hari ini). Streak fokusmu terputus!"
+            var expiredIntentBox: TextView? = null
+            if (!expiredIntent.isNullOrBlank()) {
+                expiredIntentBox = TextView(appContext).apply {
+                    text = "Kamu bilang: \"$expiredIntent\". Waktunya selesai."
+                    textSize = 13.5f
+                    setTextColor(Color.parseColor("#8C4A1F"))
+                    setBackgroundColor(Color.parseColor("#FCEAD9"))
+                    paint.isFakeBoldText = true
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    setPadding(36, 20, 36, 20)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(64, 4, 64, 16)
+                    }
                 }
-                textSize = 12f
-                setTextColor(if (dailyCount < 5) Color.parseColor("#5C7A50") else Color.parseColor("#C94A4A"))
+            }
+
+            val passStatusText = TextView(appContext).apply {
+                text = "Izin tersisa: $remainingPasses dari ${PolicyConstants.MAX_PASSES_PER_DAY} hari ini • $streakLabel"
+                textSize = 12.5f
+                setTextColor(
+                    if (grantedToday < PolicyConstants.CLEAN_DAY_MAX_PASSES) Color.parseColor("#5C7A50")
+                    else if (grantedToday == PolicyConstants.CLEAN_DAY_MAX_PASSES) Color.parseColor("#B86B1A")
+                    else Color.parseColor("#C94A4A")
+                )
                 paint.isFakeBoldText = true
                 gravity = Gravity.CENTER
-                setPadding(40, 0, 40, 28)
+                setPadding(40, 0, 40, 24)
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
             }
 
@@ -289,76 +309,54 @@ class OverlayManager private constructor(context: Context) {
             }
             btnContainer.addView(backButton)
 
-            if (isQuota) {
-                val emergencyTickets = ruleInfo?.optInt("emergencyTickets", 0) ?: 0
-                val quotaId = ruleInfo?.optString("quotaId", "") ?: ""
-
-                if (emergencyTickets > 0) {
-                    val ticketInfoText = TextView(appContext).apply {
-                        text = "🎫 Stok Pas Darurat: $emergencyTickets/2 minggu ini"
-                        textSize = 12f
-                        setTextColor(Color.parseColor("#666666"))
-                        gravity = Gravity.CENTER
-                        setPadding(0, 16, 0, 8)
-                    }
-
-                    val emergencyButton = Button(appContext).apply {
-                        text = "Gunakan Pas Darurat (5 Menit)"
-                        setBackgroundColor(Color.parseColor("#D9822B"))
-                        setTextColor(Color.WHITE)
-                        val params = LinearLayout.LayoutParams(
+            // T14b unified single button ("Minta izin buka") — disabled for Detox Penuh & challenge locks
+            if (!isDetox && !isChallenge) {
+                if (remainingPasses > 0) {
+                    val requestPassButton = Button(appContext).apply {
+                        text = "Minta izin buka"
+                        setBackgroundColor(Color.parseColor("#EAE3D5"))
+                        setTextColor(Color.parseColor("#2D2D2D"))
+                        layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply {
                             setMargins(0, 16, 0, 0)
                         }
-                        layoutParams = params
-                    }
-
-                    emergencyButton.setOnClickListener {
-                        emergencyButton.isEnabled = false
-                        ticketInfoText.text = "⏳ Mohon tunggu 90 detik (Pendingin Impuls)..."
-                        ticketInfoText.setTextColor(Color.parseColor("#D9822B"))
-
-                        countDownTimer?.cancel()
-                        countDownTimer = object : CountDownTimer(90000, 1000) {
-                            override fun onTick(millisUntilFinished: Long) {
-                                val seconds = millisUntilFinished / 1000
-                                emergencyButton.text = "Tersisa $seconds detik..."
+                        setOnClickListener {
+                            val launchIntent = Intent(appContext, UnlockRequestActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                                )
+                                putExtra(UnlockRequestActivity.EXTRA_PACKAGE_NAME, packageName)
+                                putExtra(UnlockRequestActivity.EXTRA_APP_LABEL, appLabel)
+                                putExtra(UnlockRequestActivity.EXTRA_LOCK_ID, lockId)
+                                putExtra(
+                                    UnlockRequestActivity.EXTRA_RESTRICTION_KIND,
+                                    if (isQuota) "quota" else "schedule"
+                                )
+                                putExtra(UnlockRequestActivity.EXTRA_IS_DEMO, isDemo)
+                                putExtra(UnlockRequestActivity.EXTRA_IS_CHALLENGE, isChallenge)
+                                putExtra(
+                                    UnlockRequestActivity.EXTRA_LAUNCH_ELAPSED_MS,
+                                    SystemClock.elapsedRealtime()
+                                )
                             }
-
-                            override fun onFinish() {
-                                emergencyButton.isEnabled = true
-                                emergencyButton.text = "Buka Akses 5 Menit 🌱"
-                                emergencyButton.setBackgroundColor(Color.parseColor("#4CAF50"))
-
-                                emergencyButton.setOnClickListener {
-                                    val intent = Intent("USE_EMERGENCY_TICKET")
-                                    intent.putExtra("quota_id", quotaId)
-                                    intent.putExtra("duration_minutes", 5)
-                                    LocalBroadcastManager.getInstance(appContext).sendBroadcast(intent)
-
-                                    ruleInfo?.put("emergencyUntilMillis", System.currentTimeMillis() + (5 * 60 * 1000))
-                                    val currentTickets = ruleInfo?.optInt("emergencyTickets", 1) ?: 1
-                                    ruleInfo?.put("emergencyTickets", currentTickets - 1)
-
-                                    hideOverlayInternal()
-                                }
-                            }
-                        }.start()
+                            hideOverlayInternal()
+                            appContext.startActivity(launchIntent)
+                        }
                     }
-
-                    btnContainer.addView(ticketInfoText)
-                    btnContainer.addView(emergencyButton)
+                    btnContainer.addView(requestPassButton)
                 } else {
-                    val noTicketText = TextView(appContext).apply {
-                        text = "❌ Pas Darurat minggu ini sudah habis (0/2). Istirahatlah sejenak 🌱"
+                    val limitReachedText = TextView(appContext).apply {
+                        text = "Batas ${PolicyConstants.MAX_PASSES_PER_DAY} izin hari ini sudah terpakai."
                         textSize = 12f
-                        setTextColor(Color.RED)
+                        setTextColor(Color.parseColor("#8A4A4A"))
                         gravity = Gravity.CENTER
                         setPadding(0, 16, 0, 0)
                     }
-                    btnContainer.addView(noTicketText)
+                    btnContainer.addView(limitReachedText)
                 }
             }
 
@@ -369,8 +367,9 @@ class OverlayManager private constructor(context: Context) {
             }
             rootLayout.addView(titleText)
             rootLayout.addView(subText)
+            expiredIntentBox?.let { rootLayout.addView(it) }
             psychBox?.let { rootLayout.addView(it) }
-            rootLayout.addView(toleranceText)
+            rootLayout.addView(passStatusText)
             rootLayout.addView(btnContainer)
 
             rootLayout.viewTreeObserver.addOnWindowAttachListener(object : ViewTreeObserver.OnWindowAttachListener {
@@ -394,10 +393,6 @@ class OverlayManager private constructor(context: Context) {
                 Log.d("JedaLatency", "overlayShown pkg=$packageName renderMs=$renderMs ts=$lastOverlayShownTime")
             }
 
-            if (didIncrementAttempt && dailyCount >= 5) {
-                showToleranceExceededHeadsUpNotification(packageName, appLabel, dailyCount)
-            }
-
         } catch (e: WindowManager.BadTokenException) {
             isOverlayShowing = false
             overlayView = null
@@ -409,26 +404,6 @@ class OverlayManager private constructor(context: Context) {
         }
     }
 
-    private fun incrementAndGetDailyAttemptCount(): Pair<Int, Boolean> {
-        val prefs = BlockRulesManager.getSafePrefs(appContext)
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val savedDate = prefs?.getString("daily_attempt_date", "") ?: ""
-        var count = if (savedDate == today) (prefs?.getInt("daily_attempt_count", 0) ?: 0) else 0
-
-        val now = System.currentTimeMillis()
-        var didIncrement = false
-        if (now - lastAttemptIncrementTime > 3000L) {
-            count += 1
-            didIncrement = true
-            lastAttemptIncrementTime = now
-            prefs?.edit()
-                ?.putString("daily_attempt_date", today)
-                ?.putInt("daily_attempt_count", count)
-                ?.apply()
-        }
-        return Pair(count.coerceAtLeast(1), didIncrement)
-    }
-
     private fun resolveAppLabel(packageName: String, fallback: String): String {
         return try {
             val pm = appContext.packageManager
@@ -436,63 +411,6 @@ class OverlayManager private constructor(context: Context) {
             pm.getApplicationLabel(appInfo).toString()
         } catch (e: Exception) {
             fallback
-        }
-    }
-
-    private fun showToleranceExceededHeadsUpNotification(packageName: String, appLabel: String, attemptCount: Int) {
-        try {
-            val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "jeda_streak_heads_up_v2"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    channelId,
-                    "Peringatan Streak & Fokus",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Notifikasi pop-up saat batas toleransi membuka aplikasi terkunci terlampaui"
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 300, 150, 300)
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
-
-            val launchIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-
-            val pendingIntent = if (launchIntent != null) {
-                PendingIntent.getActivity(
-                    appContext,
-                    2005,
-                    launchIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-                )
-            } else null
-
-            val title = "⚠️ Batas Toleransi Terlampaui (${attemptCount}x Hari Ini)"
-            val shortBody = "Kamu sudah $attemptCount kali mencoba membuka $appLabel. Streak fokusmu terputus!"
-            val bigBody = "Kamu sudah $attemptCount kali mencoba membuka $appLabel yang sedang dikunci hari ini (batas toleransi lupa maks. 4x). Streak fokusmu telah di-reset. Yuk simpan HP-mu dan kembali fokus! 🌱"
-
-            val builder = NotificationCompat.Builder(appContext, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(shortBody)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(bigBody))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setVibrate(longArrayOf(0, 300, 150, 300))
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setAutoCancel(true)
-
-            if (pendingIntent != null) {
-                builder.setContentIntent(pendingIntent)
-            }
-
-            notificationManager.notify(9005, builder.build())
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
