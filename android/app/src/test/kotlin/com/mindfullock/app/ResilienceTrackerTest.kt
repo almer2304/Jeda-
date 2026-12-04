@@ -57,8 +57,16 @@ class ResilienceTrackerTest {
     @Test
     fun formatNeutralDowntimeMessage_formatsMinutesAndRoundedHours() {
         assertEquals(
-            "Perlindungan sempat terhenti sekitar 25 menit.",
-            ResilienceLogic.formatNeutralDowntimeMessage(25L)
+            "Perlindungan sempat terhenti sekitar 15 menit.",
+            ResilienceLogic.formatNeutralDowntimeMessage(15L)
+        )
+        assertEquals(
+            "Perlindungan sempat terhenti sekitar 59 menit.",
+            ResilienceLogic.formatNeutralDowntimeMessage(59L)
+        )
+        assertEquals(
+            "Perlindungan sempat terhenti sekitar 1 jam.",
+            ResilienceLogic.formatNeutralDowntimeMessage(60L)
         )
         assertEquals(
             "Perlindungan sempat terhenti sekitar 2 jam.",
