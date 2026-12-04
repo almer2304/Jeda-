@@ -42,7 +42,7 @@ Gunakan matriks ini di perangkat ketat (khususnya **itel S23**) setelah build ya
 | **A (Default)** | Layar mati lama (2–3 jam) | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
 | **B (+Baterai/Autostart/Recents)** | Reboot HP | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
 | **B (+Baterai/Autostart/Recents)** | Layar mati lama (2–3 jam) | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
-| **C (+Mode Presisi)** | Reboot HP | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
+| **C (+Mode Presisi)** | Reboot HP | `[x] Ada / [ ] Tidak` | `[x] Ya / [ ] Tidak` | `[ ] Ya / [x] Tidak` | **LULUS di itel S23 (2026-12-04):** `JedaAccessibilityService.onServiceConnected()` membangunkan `AppMonitorService` otomatis pasca-reboot tanpa buka Jeda dulu. |
 | **C (+Mode Presisi)** | Layar mati lama (2–3 jam) | `[ ] Ada / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | `[ ] Ya / [ ] Tidak` | |
 
 ---
