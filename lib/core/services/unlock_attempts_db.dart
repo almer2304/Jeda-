@@ -85,12 +85,52 @@ class UnlockAttemptRecord {
   }
 }
 
-/// Versioned local SQLite DAO for `unlock_attempts` (T14c).
+/// Daily streak log row persisted in SQLite (`daily_log`, schema v2 — Streak Stage 2).
+class DailyLogRecord {
+  final String dateLocal; // YYYY-MM-DD in device local timezone (anchored to ClockGuard)
+  final bool hasActiveLock;
+  final int passesUsed;
+  final bool isFreeDay;
+  final bool isCleanDay;
+  final int updatedAtUtc;
+
+  const DailyLogRecord({
+    required this.dateLocal,
+    required this.hasActiveLock,
+    required this.passesUsed,
+    this.isFreeDay = false,
+    required this.isCleanDay,
+    required this.updatedAtUtc,
+  });
+
+  Map<String, Object?> toMap() => {
+        'date_local': dateLocal,
+        'has_active_lock': hasActiveLock ? 1 : 0,
+        'passes_used': passesUsed,
+        'is_free_day': isFreeDay ? 1 : 0,
+        'is_clean_day': isCleanDay ? 1 : 0,
+        'updated_at_utc': updatedAtUtc,
+      };
+
+  factory DailyLogRecord.fromMap(Map<String, Object?> m) {
+    return DailyLogRecord(
+      dateLocal: m['date_local'] as String,
+      hasActiveLock: ((m['has_active_lock'] as num?)?.toInt() ?? 0) == 1,
+      passesUsed: (m['passes_used'] as num?)?.toInt() ?? 0,
+      isFreeDay: ((m['is_free_day'] as num?)?.toInt() ?? 0) == 1,
+      isCleanDay: ((m['is_clean_day'] as num?)?.toInt() ?? 0) == 1,
+      updatedAtUtc: (m['updated_at_utc'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Versioned local SQLite DAO for `unlock_attempts` (T14c) and `daily_log` (Streak Stage 2).
 /// All written intents stay strictly on-device unless explicitly sent in a T15 approval request.
 class UnlockAttemptsDb {
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
   static const String databaseName = 'jeda_unlock_attempts.db';
   static const String tableName = 'unlock_attempts';
+  static const String dailyLogTableName = 'daily_log';
 
   final Database _db;
 
@@ -135,10 +175,53 @@ class UnlockAttemptsDb {
     await db.execute('CREATE INDEX idx_unlock_attempts_created_at_utc ON $tableName(created_at_utc)');
     await db.execute('CREATE INDEX idx_unlock_attempts_package_name ON $tableName(package_name)');
     await db.execute('CREATE INDEX idx_unlock_attempts_local_hour ON $tableName(local_hour)');
+    await _createDailyLogTable(db);
+  }
+
+  static Future<void> _createDailyLogTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $dailyLogTableName (
+        date_local TEXT PRIMARY KEY,
+        has_active_lock INTEGER NOT NULL DEFAULT 0,
+        passes_used INTEGER NOT NULL DEFAULT 0,
+        is_free_day INTEGER NOT NULL DEFAULT 0,
+        is_clean_day INTEGER NOT NULL DEFAULT 0,
+        updated_at_utc INTEGER NOT NULL
+      )
+    ''');
   }
 
   static Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // Future schema migrations (e.g. v1 -> v2 for daily_log in Streak Stage 2) go here.
+    if (oldVersion < 2) {
+      await _createDailyLogTable(db);
+    }
+  }
+
+  Future<void> upsertDailyLog(DailyLogRecord record) async {
+    await _db.insert(
+      dailyLogTableName,
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<DailyLogRecord?> getDailyLog(String dateLocal) async {
+    final rows = await _db.query(
+      dailyLogTableName,
+      where: 'date_local = ?',
+      whereArgs: [dateLocal],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return DailyLogRecord.fromMap(rows.first);
+  }
+
+  Future<List<DailyLogRecord>> getDailyLogsOrdered() async {
+    final rows = await _db.query(
+      dailyLogTableName,
+      orderBy: 'date_local ASC',
+    );
+    return rows.map(DailyLogRecord.fromMap).toList();
   }
 
   Future<void> insertAttempt(UnlockAttemptRecord record) async {
