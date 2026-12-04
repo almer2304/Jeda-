@@ -275,6 +275,26 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> syncStreak({
+    required int currentStreakDays,
+    required int longestStreakDays,
+    required String dateLocal,
+  }) async {
+    try {
+      final res = await _dio.post(
+        ApiConstants.syncStreak,
+        data: {
+          'current_streak_days': currentStreakDays,
+          'longest_streak_days': longestStreakDays,
+          'date_local': dateLocal,
+        },
+      );
+      return res.data as Map<String, dynamic>;
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   Future<Map<String, dynamic>> reportForcedOpen(String packageName, {String? lockedAppId}) async {
     try {
       final res = await _dio.post(

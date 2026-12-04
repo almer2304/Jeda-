@@ -18,6 +18,7 @@ class ApiConstants {
   static const String updateProfile = '/users/me';
   static const String searchUsers = '/users/search';
   static const String syncLocks = '/users/me/sync-locks';
+  static const String syncStreak = '/users/me/sync-streak';
   static const String reportForcedOpen = '/users/me/report-forced-open';
   static String userProfile(String id) => '/users/$id/profile';
 

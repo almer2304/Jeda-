@@ -10,6 +10,7 @@ import '../../core/models/quota_entry.dart';
 import '../../core/policy/policy_constants.dart';
 import '../../core/policy/rule_change_gate.dart';
 import '../../core/policy/rule_policy.dart';
+import '../../core/services/streak_service.dart';
 import '../../core/services/unlock_attempts_db.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
@@ -27,7 +28,6 @@ import '../education/education_screen.dart';
 import '../settings/settings_screen.dart';
 import '../gamification/gamification_screen.dart';
 import '../../core/services/api_service.dart';
-import '../../core/providers/auth_provider.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -191,22 +191,13 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   }
 
   Future<void> _handleBlockedAppAttempt(String packageName) async {
-    // Privacy guarantee: only report forced-open attempts when user is actively participating in a challenge for this package
+    // Privacy guarantee: only report forced-open attempts when user is actively participating in a challenge for this package.
+    // Streak Stage 2: solo/local streak is governed strictly by daily_log + T14 temporary passes, NOT by the old 4x tolerance rule.
     if (!_activeChallengePackages.contains(packageName)) return;
     try {
       final api = ref.read(apiServiceProvider);
       if (await api.isLoggedIn()) {
-        final res = await api.reportForcedOpen(packageName);
-        if (res['tolerance_exceeded'] == true) {
-          final storage = ref.read(storageServiceProvider);
-          await storage.saveStreakDays(0);
-          if (mounted) {
-            setState(() {
-              _streakDays = 0;
-            });
-          }
-          await ref.read(authStateProvider.notifier).refreshProfile();
-        }
+        await api.reportForcedOpen(packageName);
       }
     } catch (_) {}
   }
@@ -253,7 +244,13 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final active = await storage.getActiveLocks(nowUtc: nowUtc);
     final quotaList = await storage.getAllQuotas(nowUtc: nowUtc);
     final hours = await storage.getTotalHoursSaved();
-    int streak = await storage.getStreakDays();
+    final streakResult = await StreakService.reconcileLocalStreak(
+      trustedNowUtc: nowUtc,
+      activeLocks: active,
+      activeQuotas: quotaList,
+      storage: storage,
+    );
+    final int streak = streakResult.currentStreakDays;
 
     // Update UI immediately with fresh local storage data (Frame 0/1)
     if (mounted) {
@@ -273,22 +270,9 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       await nativeBridge.updateBlockedList(rules);
     }
 
-    // Remote sync in background without blocking local UI presentation
+    // Remote sync in background: local daily_log is the single source of truth; push snapshot to server for leaderboard/badges
     final api = ref.read(apiServiceProvider);
-    if (await api.isLoggedIn()) {
-      try {
-        final profile = await api.getMe();
-        if (profile != null && profile.currentStreakDays != streak) {
-          streak = profile.currentStreakDays;
-          await storage.saveStreakDays(profile.currentStreakDays);
-          if (mounted) {
-            setState(() {
-              _streakDays = streak;
-            });
-          }
-        }
-      } catch (_) {}
-    }
+    StreakService.syncToServerIfLoggedIn(api: api, result: streakResult);
 
     // Opt-in rule sync only (default OFF for solo privacy). Minimal payload: no app_name or schedule details.
     if (storage.isCloudRuleSyncEnabled() && await api.isLoggedIn() && active.isNotEmpty) {
@@ -1462,8 +1446,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
-    final authState = ref.watch(authStateProvider);
-    final displayStreak = authState.value?.currentStreakDays ?? _streakDays;
+    final displayStreak = _streakDays;
 
     final trustedNow = _currentTrustedNowUtc();
     final activelyBlockingLocks = _activeLocks.where((l) => l.isCurrentlyBlockingAt(trustedNow)).toList();

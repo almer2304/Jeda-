@@ -281,6 +281,18 @@ class StorageService {
     await _statsBox.put('streak_days', days);
   }
 
+  int getLongestStreakDaysSync() {
+    try {
+      return _statsBox.get('longest_streak_days', defaultValue: 0) as int;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> saveLongestStreakDays(int days) async {
+    await _statsBox.put('longest_streak_days', days);
+  }
+
   bool isOnboardingDone() {
     try {
       return _statsBox.get('onboarding_done', defaultValue: false) as bool;

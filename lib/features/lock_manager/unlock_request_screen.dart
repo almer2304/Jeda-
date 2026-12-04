@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/policy/friction_ladder.dart';
 import '../../core/policy/intent_validator.dart';
 import '../../core/policy/policy_constants.dart';
+import '../../core/services/streak_service.dart';
 import '../../core/services/unlock_attempts_db.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
@@ -172,6 +173,12 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
           localDow: local.weekday,
         ),
       );
+      if (outcome == UnlockAttemptOutcome.passGranted) {
+        await StreakService.recordPassGrantedToday(
+          trustedNowUtc: DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true),
+          db: db,
+        );
+      }
       await db.close();
     } catch (e) {
       debugPrint('Failed to persist unlock_attempt: $e');
