@@ -180,6 +180,22 @@ class UnlockAttemptsDb {
     return rows.map((r) => r['intent_text'] as String).toList();
   }
 
+  /// Returns full records of granted passes within `[dayStartUtcMs, dayEndUtcMs)` (newest -> oldest).
+  Future<List<UnlockAttemptRecord>> getGrantedPassesInRange(int dayStartUtcMs, int dayEndUtcMs) async {
+    final rows = await _db.rawQuery(
+      '''
+      SELECT *
+      FROM $tableName
+      WHERE outcome = 'pass_granted'
+        AND created_at_utc >= ?
+        AND created_at_utc < ?
+      ORDER BY created_at_utc DESC
+      ''',
+      [dayStartUtcMs, dayEndUtcMs],
+    );
+    return rows.map(UnlockAttemptRecord.fromMap).toList();
+  }
+
   /// Query 1 (docs/QUERIES.md): Request count grouped by local hour over the last 7 days.
   Future<List<Map<String, Object?>>> getRequestsByHourLast7Days(int nowUtcMs) async {
     final sevenDaysAgoMs = nowUtcMs - const Duration(days: 7).inMilliseconds;

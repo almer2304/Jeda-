@@ -7,8 +7,10 @@ import '../../core/services/storage_service.dart';
 import '../../core/models/lock_entry.dart';
 import '../../core/models/pending_change.dart';
 import '../../core/models/quota_entry.dart';
+import '../../core/policy/policy_constants.dart';
 import '../../core/policy/rule_change_gate.dart';
 import '../../core/policy/rule_policy.dart';
+import '../../core/services/unlock_attempts_db.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
 import '../../core/theme/jeda_spacing.dart';
@@ -693,6 +695,161 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     _initData();
   }
 
+  Future<List<UnlockAttemptRecord>> _loadTodayGrantedPasses() async {
+    try {
+      final trustedLocal = _currentTrustedNowUtc().toLocal();
+      final dayStartLocal = DateTime(trustedLocal.year, trustedLocal.month, trustedLocal.day);
+      final dayEndLocal = dayStartLocal.add(const Duration(days: 1));
+      final db = await UnlockAttemptsDb.open();
+      try {
+        return await db.getGrantedPassesInRange(
+          dayStartLocal.toUtc().millisecondsSinceEpoch,
+          dayEndLocal.toUtc().millisecondsSinceEpoch,
+        );
+      } finally {
+        await db.close();
+      }
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Widget _buildDailyPassUsageCard({
+    required List<String> packageNames,
+    required bool isDetox,
+  }) {
+    return FutureBuilder<List<UnlockAttemptRecord>>(
+      future: _loadTodayGrantedPasses(),
+      builder: (context, snapshot) {
+        final allToday = snapshot.data ?? const <UnlockAttemptRecord>[];
+        final totalUsed = allToday.length;
+        const maxPasses = PolicyConstants.maxPassesPerDay;
+        final remaining = (maxPasses - totalUsed).clamp(0, maxPasses);
+
+        final pkgSet = packageNames.toSet();
+        final forThisRule = allToday.where((r) => pkgSet.contains(r.packageName)).toList();
+        final forOtherApps = allToday.where((r) => !pkgSet.contains(r.packageName)).toList();
+
+        final String streakLabel;
+        final JedaBadgeVariant badgeVariant;
+        if (totalUsed < PolicyConstants.cleanDayMaxPasses) {
+          streakLabel = 'Streak aman';
+          badgeVariant = JedaBadgeVariant.success;
+        } else if (totalUsed == PolicyConstants.cleanDayMaxPasses) {
+          streakLabel = 'Izin berikutnya memutus streak';
+          badgeVariant = JedaBadgeVariant.warning;
+        } else {
+          streakLabel = 'Streak hari ini terputus';
+          badgeVariant = JedaBadgeVariant.error;
+        }
+
+        return JedaCard(
+          backgroundColor: JedaColors.surfaceSecondary,
+          borderColor: JedaColors.border,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.key_outlined, size: 18, color: JedaColors.primaryDark),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Izin Sementara Hari Ini',
+                      style: JedaTypography.labelBold,
+                    ),
+                  ),
+                  JedaBadge(
+                    label: '$totalUsed / $maxPasses terpakai',
+                    variant: badgeVariant,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Sisa $remaining izin hari ini • $streakLabel',
+                style: JedaTypography.caption.copyWith(
+                  color: totalUsed >= PolicyConstants.cleanDayMaxPasses
+                      ? (totalUsed > PolicyConstants.cleanDayMaxPasses
+                          ? JedaColors.error
+                          : JedaColors.warning)
+                      : JedaColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (isDetox) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Detoks Penuh tidak mendukung izin sementara.',
+                  style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
+                ),
+              ],
+              if (snapshot.connectionState == ConnectionState.waiting) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Memuat riwayat izin...',
+                  style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
+                ),
+              ] else if (allToday.isEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Belum ada izin sementara yang dipakai hari ini.',
+                  style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
+                ),
+              ] else ...[
+                if (forThisRule.isNotEmpty) ...[
+                  const Divider(height: 18, color: JedaColors.border),
+                  ...forThisRule.map((rec) {
+                    final localTime = DateTime.fromMillisecondsSinceEpoch(
+                      rec.createdAtUtc,
+                      isUtc: true,
+                    ).toLocal();
+                    final timeStr = DateFormat('HH:mm').format(localTime);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            timeStr,
+                            style: JedaTypography.caption.copyWith(
+                              color: JedaColors.primaryDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '“${rec.intentText}” (${rec.grantedMinutes} mnt)',
+                              style: JedaTypography.caption.copyWith(color: JedaColors.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+                if (forOtherApps.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Dipakai juga di aplikasi lain: ${forOtherApps.map((r) {
+                      final t = DateFormat('HH:mm').format(
+                        DateTime.fromMillisecondsSinceEpoch(r.createdAtUtc, isUtc: true).toLocal(),
+                      );
+                      return '${r.appLabel} ($t)';
+                    }).join(', ')}',
+                    style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _showLockDetailModal(LockEntry lock) {
     final isScheduled = lock.isScheduled;
     final trustedNow = _currentTrustedNowUtc();
@@ -899,6 +1056,11 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                     },
                   ),
                 ],
+                const SizedBox(height: 14),
+                _buildDailyPassUsageCard(
+                  packageNames: [lock.packageName],
+                  isDetox: !isScheduled,
+                ),
                 const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -1146,14 +1308,13 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                         valueColor: isExhausted ? JedaColors.error : JedaColors.primaryDark,
                         isBold: true,
                       ),
-                      const Divider(height: 20, color: JedaColors.border),
-                      _buildDetailRow(
-                        label: 'Tiket Darurat Mingguan',
-                        value: '${quota.emergencyTickets}/2 Tersedia',
-                        icon: Icons.confirmation_number_outlined,
-                      ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 14),
+                _buildDailyPassUsageCard(
+                  packageNames: quota.packageNames,
+                  isDetox: false,
                 ),
                 const SizedBox(height: 16),
                 const Text('Aplikasi Dalam Grup Ini:', style: JedaTypography.labelBold),
