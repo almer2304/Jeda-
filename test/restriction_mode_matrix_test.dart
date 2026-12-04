@@ -5,19 +5,26 @@ bool simulateNativeIsAppBlocked({
   required List<Map<String, dynamic>> rules,
   required String packageName,
   required DateTime currentTime,
+  int temporaryPassUntilMillis = 0,
 }) {
   final currentDay = currentTime.weekday == 7 ? 1 : currentTime.weekday + 1; // Java Calendar convention: 1=Sun..7=Sat
   final currentMin = currentTime.hour * 60 + currentTime.minute;
   final currentMillis = currentTime.millisecondsSinceEpoch;
+  final hasActiveTempPass =
+      temporaryPassUntilMillis > 0 && currentMillis < temporaryPassUntilMillis;
 
   for (final rule in rules) {
     if (rule['packageName'] != packageName) continue;
 
     final isQuota = rule['isQuota'] == true;
     if (isQuota) {
+      if (hasActiveTempPass) {
+        // Unified T14 temporary pass bypasses quota block (usage still accumulates natively)
+        continue;
+      }
       final emergencyUntil = (rule['emergencyUntilMillis'] as num?)?.toInt() ?? 0;
       if (currentMillis < emergencyUntil) {
-        // Emergency ticket bypasses this quota rule
+        // Legacy emergency ticket bypasses this quota rule
         continue;
       }
       final dailyQuotaSec = (rule['dailyQuotaSeconds'] as num?)?.toInt() ?? 0;
@@ -30,6 +37,10 @@ bool simulateNativeIsAppBlocked({
 
     final isScheduled = rule['isScheduled'] == true;
     if (isScheduled) {
+      if (hasActiveTempPass) {
+        // Unified T14 temporary pass bypasses schedule block (non-challenge)
+        continue;
+      }
       final startMin = ((rule['startHour'] as num).toInt() * 60) + (rule['startMinute'] as num).toInt();
       final endMin = ((rule['endHour'] as num).toInt() * 60) + (rule['endMinute'] as num).toInt();
       final days = (rule['days'] as List).cast<int>();
@@ -305,6 +316,76 @@ void main() {
       // Selasa 02:30 -> Selesai
       final tue0230 = DateTime(2026, 10, 20, 2, 30);
       expect(simulateNativeIsAppBlocked(rules: rules, packageName: pkg, currentTime: tue0230), isFalse);
+    });
+
+    // -------------------------------------------------------------------------
+    // Kombinasi 8 (T14): Izin Sementara Terpadu (10 menit) pada Jadwal & Kuota,
+    // tetapi TIDAK menembus Detox Penuh
+    // -------------------------------------------------------------------------
+    test('Kombinasi 8 (T14): Izin sementara membuka Jadwal & Kuota 10 menit, namun tidak menembus Detox Penuh', () {
+      final now = DateTime(2026, 10, 19, 10, 30); // Senin 10:30
+      final passExpiry = now.add(const Duration(minutes: 10)).millisecondsSinceEpoch;
+
+      final scheduleAndQuotaRules = <Map<String, dynamic>>[
+        {
+          'packageName': pkg,
+          'isScheduled': true,
+          'startHour': 9,
+          'startMinute': 0,
+          'endHour': 12,
+          'endMinute': 0,
+          'days': [2],
+        },
+        {
+          'packageName': pkg,
+          'isScheduled': false,
+          'isQuota': true,
+          'dailyQuotaSeconds': 1800,
+          'usedTodaySeconds': 1800,
+          'emergencyUntilMillis': 0,
+        },
+      ];
+
+      // Saat izin 10 menit aktif -> terbuka
+      expect(
+        simulateNativeIsAppBlocked(
+          rules: scheduleAndQuotaRules,
+          packageName: pkg,
+          currentTime: now,
+          temporaryPassUntilMillis: passExpiry,
+        ),
+        isFalse,
+      );
+
+      // Setelah 10 menit 1 detik -> kembali terkunci
+      expect(
+        simulateNativeIsAppBlocked(
+          rules: scheduleAndQuotaRules,
+          packageName: pkg,
+          currentTime: now.add(const Duration(minutes: 10, seconds: 1)),
+          temporaryPassUntilMillis: passExpiry,
+        ),
+        isTrue,
+      );
+
+      // Jika ada Detox Penuh aktif -> tetap diblokir meski ada pass
+      final withDetox = <Map<String, dynamic>>[
+        ...scheduleAndQuotaRules,
+        {
+          'packageName': pkg,
+          'isScheduled': false,
+          'endTimeMillis': now.add(const Duration(hours: 2)).millisecondsSinceEpoch,
+        },
+      ];
+      expect(
+        simulateNativeIsAppBlocked(
+          rules: withDetox,
+          packageName: pkg,
+          currentTime: now,
+          temporaryPassUntilMillis: passExpiry,
+        ),
+        isTrue,
+      );
     });
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -9,6 +10,7 @@ import 'core/theme/jeda_typography.dart';
 import 'core/services/storage_service.dart';
 import 'features/onboarding/feature_walkthrough_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
+import 'features/lock_manager/unlock_request_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -83,13 +85,17 @@ class JedaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isUnlockRoute = PlatformDispatcher.instance.defaultRouteName == '/unlock-request';
     return MaterialApp(
       title: 'Jeda',
       debugShowCheckedModeBanner: false,
       theme: JedaTheme.lightTheme,
-      home: storageService.isOnboardingDone()
-          ? const DashboardScreen()
-          : const FeatureWalkthroughScreen(),
+      // Strict route isolation: UnlockRequestActivity ONLY renders UnlockRequestScreen (no path to Dashboard/Edit)
+      home: isUnlockRoute
+          ? const UnlockRequestScreen()
+          : (storageService.isOnboardingDone()
+              ? const DashboardScreen()
+              : const FeatureWalkthroughScreen()),
     );
   }
 }
