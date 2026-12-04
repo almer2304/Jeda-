@@ -40,6 +40,10 @@ class QuotaEntry {
   @HiveField(11)
   final String? description;
 
+  /// Nullable creation timestamp for T13 grace period (null = legacy rule, no grace period).
+  @HiveField(12)
+  final DateTime? createdAt;
+
   QuotaEntry({
     required this.id,
     required this.groupName,
@@ -53,6 +57,7 @@ class QuotaEntry {
     this.activeEmergencyUntil,
     this.focusGoal,
     this.description,
+    this.createdAt,
   });
 
   bool get isQuotaExhausted => usedTodaySeconds >= (dailyQuotaMinutes * 60);
