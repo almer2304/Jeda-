@@ -32,5 +32,5 @@ Jalankan setelah mengaktifkan Level 1 + Level 2 (Unrestricted Battery + Autostar
 
 | Tanggal | Durasi | Perangkat | Versi Android / ROM | Build / Commit | Skenario | Hasil (Lulus/Gagal) | Temuan & Catatan |
 |---|---|---|---|---|---|---|---|
-| `YYYY-MM-DD` | `__ jam` | `Contoh: Samsung S23 Ultra` | `Android 14 / One UI 6.1` | `<commit>` | `S0 / Transsion / Kuota` | `___` | `___` |
-| `YYYY-MM-DD` | `__ jam` | `Contoh: itel S23` | `Android 12 / itelOS` | `<commit>` | `Transsion Checklist` | `___` | `___` |
+| `2026-12-03` | `2 jam 8 mnt` | `ITEL itel S665L (itel S23)` | `Android 12 (SDK 31) / itelOS` | `891d685` | `MANUAL_TEST_S0 + dumpsys batterystats` | `Sebagian (Reboot Gagal, lainnya Lulus)` | Baterai sangat bagus: CPU total hanya `1,49 mAh` (0,03% dari 5000 mAh), CPU screen-off `12 ms`, partial wakelock `0`. Reboot: `JedaKeepAliveJobService canceled(4x)` & `ACTION_WATCHDOG_CHECK: 0x` karena itelOS memblokir `BOOT_COMPLETED` (menu Auto-start tidak tersedia di Phone Master versi ini). |
+| `YYYY-MM-DD` | `__ jam` | `Samsung S23 Ultra` | `Android 14 / One UI` | `<commit>` | `S0 / Reboot / Kuota` | `___` | `___` |

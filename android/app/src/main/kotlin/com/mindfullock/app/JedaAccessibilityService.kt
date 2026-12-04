@@ -62,6 +62,10 @@ class JedaAccessibilityService : AccessibilityService() {
         isServiceRunning = true
         activeService = this
         BlockRulesManager.loadRules(this)
+        // Wake AppMonitorService automatically when OS binds AccessibilityService after boot/kill
+        if (BlockRulesManager.hasCachedRules() && !AppMonitorService.isServiceRunning) {
+            BootReceiver.ensureServicesRunning(this, isBootOrUnlockEvent = true)
+        }
         val extras = if (StrictModeGuard.isStrictModeActive(this)) {
             StrictModeGuard.getProtectedSystemPackages(this)
         } else {

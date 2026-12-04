@@ -104,6 +104,7 @@ class UsageStatsDetector(private val context: Context) : ForegroundDetector {
 
     fun onRulesUpdated() {
         if (isStarted) {
+            isScreenOn = checkScreenInteractive()
             ensurePollingIfNeeded()
         }
     }
@@ -116,8 +117,15 @@ class UsageStatsDetector(private val context: Context) : ForegroundDetector {
         return interactive && !locked
     }
 
+    private fun isDisplayInteractive(): Boolean {
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isInteractive ?: true
+    }
+
     @Synchronized
     private fun ensurePollingIfNeeded() {
+        // Re-check physical display power state so polling never stays stuck off after boot/unlock
+        isScreenOn = isDisplayInteractive()
         if (!isStarted || !isScreenOn || !BlockRulesManager.hasCachedRules()) {
             stopPollingLoop()
             return
@@ -164,8 +172,13 @@ class UsageStatsDetector(private val context: Context) : ForegroundDetector {
     }
 
     private fun queryForegroundPackage(): String? {
-        if (!checkScreenInteractive()) {
+        if (!isDisplayInteractive()) {
             isScreenOn = false
+            return null
+        }
+        // While display is ON at the lock screen (keyguard locked), skip querying without
+        // killing the polling loop so unlocking immediately resumes detection.
+        if (!checkScreenInteractive()) {
             return null
         }
 

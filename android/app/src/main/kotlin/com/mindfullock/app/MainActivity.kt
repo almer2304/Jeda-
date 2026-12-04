@@ -151,7 +151,7 @@ class MainActivity : FlutterActivity() {
                             val jsonString = jsonArray.toString()
                             BlockRulesManager.updateRules(jsonString)
                             val mergedJson = BlockRulesManager.serializeRulesJson()
-                            BlockRulesManager.saveBlockedRulesJson(this, mergedJson)
+                            BlockRulesManager.saveBlockedRulesJson(this, mergedJson, sync = true)
                             intent.putExtra("blocked_packages", mergedJson)
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -164,7 +164,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "stopMonitoring" -> {
                         BlockRulesManager.updateRules("[]")
-                        BlockRulesManager.saveBlockedRulesJson(this, "[]")
+                        BlockRulesManager.saveBlockedRulesJson(this, "[]", sync = true)
                         OverlayPermissionGuard.clearNagNotifications(this)
                         JedaKeepAliveJobService.scheduleKeepAliveJobs(this)
                         stopService(Intent(this, AppMonitorService::class.java))
@@ -191,7 +191,7 @@ class MainActivity : FlutterActivity() {
                             val jsonString = jsonArray.toString()
                             BlockRulesManager.updateRules(jsonString)
                             val mergedJson = BlockRulesManager.serializeRulesJson()
-                            BlockRulesManager.saveBlockedRulesJson(this, mergedJson)
+                            BlockRulesManager.saveBlockedRulesJson(this, mergedJson, sync = true)
 
                             val intent = Intent("UPDATE_BLOCKED_LIST")
                             intent.putExtra("blocked_packages", mergedJson)
