@@ -142,8 +142,8 @@ class UsageStatsDetector(private val context: Context) : ForegroundDetector {
                 // (e.g. only future scheduled rules exist), sleep until the next schedule boundary
                 // without hitting UsageStatsManager, so a schedule starting while screen is ON
                 // still triggers right on time.
-                if (!BlockRulesManager.hasActiveRuleNow()) {
-                    val msUntilNext = BlockRulesManager.millisUntilNextScheduledStart()
+                if (!BlockRulesManager.hasActiveRuleNow(appContext)) {
+                    val msUntilNext = BlockRulesManager.millisUntilNextScheduledStart(appContext)
                     val sleepMs = if (msUntilNext != null) {
                         msUntilNext.coerceIn(POLLING_INTERVAL_MS, MAX_IDLE_SCHEDULE_SLEEP_MS)
                     } else {

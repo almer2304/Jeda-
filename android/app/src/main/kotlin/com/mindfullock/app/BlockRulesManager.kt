@@ -124,8 +124,8 @@ object BlockRulesManager {
         return (ceVal == true) || (dpVal == true)
     }
 
-    private fun getTodayDateString(): String {
-        val calendar = Calendar.getInstance()
+    private fun getTodayDateString(trustedNowUtc: Long): String {
+        val calendar = Calendar.getInstance().apply { timeInMillis = trustedNowUtc }
         val year = calendar.get(Calendar.YEAR)
         val month = calendar.get(Calendar.MONTH) + 1
         val day = calendar.get(Calendar.DAY_OF_MONTH)
@@ -134,7 +134,7 @@ object BlockRulesManager {
 
     @Synchronized
     fun checkAndResetDailyQuotas(context: Context? = null) {
-        val todayStr = getTodayDateString()
+        val todayStr = getTodayDateString(ClockGuard.trustedNowUtc(context))
         var updated = false
         for (rule in blockedRules) {
             if (rule.optBoolean("isQuota", false)) {
@@ -238,20 +238,22 @@ object BlockRulesManager {
      * any quota rule (needs usage tracking), any active direct lock, or any currently active scheduled lock.
      */
     @Synchronized
-    fun hasActiveRuleNow(): Boolean {
+    fun hasActiveRuleNow(context: Context? = null): Boolean {
+        val trustedNow = ClockGuard.trustedNowUtc(context)
         for (rule in blockedRules) {
             if (rule.optBoolean("isQuota", false)) return true
-            if (checkRuleBlocked(rule)) return true
+            if (checkRuleBlocked(rule, trustedNow)) return true
         }
         return false
     }
 
     /**
      * Cheaply computes milliseconds until the earliest upcoming scheduled lock start.
-     * Returns null if there are no scheduled rules.
+     * Uses ClockGuard trustedNow so manual wall-clock tampering cannot skip schedules.
      */
     @Synchronized
-    fun millisUntilNextScheduledStart(now: Calendar = Calendar.getInstance()): Long? {
+    fun millisUntilNextScheduledStart(context: Context? = null): Long? {
+        val now = Calendar.getInstance().apply { timeInMillis = ClockGuard.trustedNowUtc(context) }
         var earliest: Long? = null
         for (rule in blockedRules) {
             if (!rule.optBoolean("isScheduled", false)) continue
@@ -364,7 +366,7 @@ object BlockRulesManager {
 
         val isScheduled = rule.optBoolean("isScheduled", false)
         if (isScheduled) {
-            val calendar = Calendar.getInstance()
+            val calendar = Calendar.getInstance().apply { timeInMillis = trustedNowUtc }
             val daysArray = rule.optJSONArray("days") ?: JSONArray()
             val days = HashSet<Int>()
             for (i in 0 until daysArray.length()) {
