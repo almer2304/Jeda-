@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import '../../features/trusted/request_status_screen.dart';
 import '../models/lock_entry.dart';
 import '../models/pending_change.dart';
 import '../models/quota_entry.dart';
+import '../services/api_service.dart';
 import '../services/native_bridge_service.dart';
 import '../services/storage_service.dart';
 import '../theme/jeda_colors.dart';
@@ -12,6 +14,7 @@ import '../theme/jeda_typography.dart';
 import '../widgets/jeda_button.dart';
 import 'policy_constants.dart';
 import 'rule_policy.dart';
+import 'trusted_mode_resolver.dart';
 
 /// Serialization helpers for applying PendingChange payloads back to Hive.
 class RulePayloadCodec {
@@ -145,6 +148,78 @@ class RuleChangeGate {
         return false;
 
       case RuleChangeAction.requireTrustedApproval:
+        final reason = await _promptWrittenReason(
+          context: context,
+          targetLabel: targetLabel,
+          decision: decision,
+        );
+        if (reason == null || !context.mounted) return false;
+
+        final summary = buildChangeSummary(
+          kind: kind,
+          targetLabel: targetLabel,
+          oldRule: oldRule,
+          newRule: newRule,
+        );
+
+        try {
+          final api = ApiService();
+          final req = await api.createUnlockRequest(
+            kind: 'loosen_rule',
+            appLabel: targetLabel,
+            changeSummary: summary,
+            reason: reason,
+          );
+
+          final pending = PendingChange(
+            id: const Uuid().v4(),
+            lockId: oldRule.id,
+            targetLabel: targetLabel,
+            kind: kind,
+            oldJson: oldJson,
+            newJson: newJson,
+            reason: reason,
+            severity: decision.loosenEvaluation.severity ?? LoosenSeverity.big,
+            requestedAtUtc: nowUtc,
+            effectiveAtUtc: activeWindowEndUtc ?? nowUtc,
+            confirmDeadlineUtc: req.expiresAtUtc,
+            status: PendingChangeStatus.awaitingApproval,
+            modeAtRequest: 'komitmen',
+            requestId: req.id,
+            activeWindowEndUtc: activeWindowEndUtc,
+          );
+          await storage.savePendingChange(pending);
+
+          if (context.mounted) {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => RequestStatusScreen(
+                  initialRequest: req,
+                  apiOverride: api,
+                  onConsumed: (_) async {
+                    final consumeNow = await nativeBridge.getTrustedNowUtc();
+                    await storage.applyConsumedCommitmentPendingChange(consumeNow);
+                  },
+                  onTerminalNotApproved: () {
+                    storage.cancelActivePendingChange();
+                  },
+                ),
+              ),
+            );
+          }
+        } catch (e) {
+          if (context.mounted) {
+            await _showBlockedDialog(
+              context: context,
+              title: 'Butuh Internet untuk Persetujuan',
+              message:
+                  'Gagal mengirim permintaan ke orang terpercaya ($e). Kunci tetap berlaku sampai permintaan disetujui.',
+            );
+          }
+        }
+        return false;
+
       case RuleChangeAction.requirePendingMandiri:
         final reason = await _promptWrittenReason(
           context: context,
@@ -166,19 +241,15 @@ class RuleChangeGate {
           effectiveAtUtc: decision.effectiveAtUtc!,
           confirmDeadlineUtc: decision.confirmDeadlineUtc!,
           status: PendingChangeStatus.pending,
-          modeAtRequest: decision.action == RuleChangeAction.requireTrustedApproval
-              ? 'komitmen'
-              : 'mandiri',
+          modeAtRequest: 'mandiri',
         );
         await storage.savePendingChange(pending);
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
+            const SnackBar(
               content: Text(
-                pending.modeAtRequest == 'komitmen'
-                    ? 'Permintaan pelonggaran disimpan. Menunggu persetujuan Orang Terpercaya.'
-                    : 'Permintaan pelonggaran disimpan. Aturan lama tetap berlaku sampai masa tunggu selesai.',
+                'Permintaan pelonggaran disimpan. Aturan lama tetap berlaku sampai masa tunggu selesai.',
               ),
               backgroundColor: JedaColors.primaryDark,
             ),

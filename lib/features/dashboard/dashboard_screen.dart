@@ -28,6 +28,10 @@ import '../education/education_screen.dart';
 import '../settings/settings_screen.dart';
 import '../gamification/gamification_screen.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/fcm_service.dart';
+import '../trusted/incoming_requests_screen.dart';
+import '../trusted/request_status_screen.dart';
+import '../trusted/trusted_person_screen.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -135,10 +139,13 @@ class DashboardBody extends ConsumerStatefulWidget {
 class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindingObserver {
   Timer? _countdownTimer;
   StreamSubscription? _blockEventSub;
+  StreamSubscription<NeutralPushEvent>? _pushEventSub;
   List<LockEntry> _activeLocks = [];
   List<QuotaEntry> _quotas = [];
   int _hoursSaved = 0;
   int _streakDays = 0;
+  int _incomingTrustedRequestsCount = 0;
+  bool _isCommitmentMode = false;
   PendingChange? _activePendingChange;
   String? _downtimeBannerMessage;
   DateTime? _trustedAnchorUtc;
@@ -159,6 +166,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     WidgetsBinding.instance.addObserver(this);
     _loadLocalDataSync();
     _initData();
+    _pushEventSub = FcmService.instance.events.listen(_handleNeutralPushEvent);
     
     final nativeBridge = ref.read(nativeBridgeServiceProvider);
     _blockEventSub = nativeBridge.appBlockedEvents.listen((event) async {
@@ -273,6 +281,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     // Remote sync in background: local daily_log is the single source of truth; push snapshot to server for leaderboard/badges
     final api = ref.read(apiServiceProvider);
     StreakService.syncToServerIfLoggedIn(api: api, result: streakResult);
+    _syncTrustedAndFcmInBackground(api: api, storage: storage, nativeBridge: nativeBridge);
 
     // Opt-in rule sync only (default OFF for solo privacy). Minimal payload: no app_name or schedule details.
     if (storage.isCloudRuleSyncEnabled() && await api.isLoggedIn() && active.isNotEmpty) {
@@ -384,7 +393,93 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _blockEventSub?.cancel();
+    _pushEventSub?.cancel();
     super.dispose();
+  }
+
+  void _handleNeutralPushEvent(NeutralPushEvent event) {
+    if (!mounted) return;
+    if (event.openedFromTap) {
+      final target = event.type == 'unlock_request'
+          ? const IncomingRequestsScreen()
+          : const TrustedPersonScreen();
+      Navigator.push(context, MaterialPageRoute(builder: (_) => target)).then((_) => _initData());
+      return;
+    }
+    // Foreground push: show neutral in-app banner with quick open action
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(event.body),
+        backgroundColor: JedaColors.primaryDark,
+        action: SnackBarAction(
+          label: 'Lihat',
+          textColor: Colors.white,
+          onPressed: () {
+            final target = event.type == 'unlock_request'
+                ? const IncomingRequestsScreen()
+                : const TrustedPersonScreen();
+            Navigator.push(context, MaterialPageRoute(builder: (_) => target)).then((_) => _initData());
+          },
+        ),
+      ),
+    );
+    _initData();
+  }
+
+  Future<void> _syncTrustedAndFcmInBackground({
+    required ApiService api,
+    required StorageService storage,
+    required NativeBridgeService nativeBridge,
+  }) async {
+    final cachedCommitment = storage.isCommitmentMode();
+    if (mounted && _isCommitmentMode != cachedCommitment) {
+      setState(() => _isCommitmentMode = cachedCommitment);
+    }
+    await nativeBridge.setCommitmentMode(cachedCommitment);
+
+    try {
+      if (!await api.isLoggedIn()) return;
+      // Register FCM token (graceful fallback if Play Services/permission missing)
+      FcmService.instance.registerDeviceIfLoggedIn(api: api, storage: storage);
+
+      final snap = await api.getTrustedMe();
+      final modeState = await storage.saveCachedTrustedMe(snap);
+      await nativeBridge.setCommitmentMode(modeState.isCommitmentMode);
+
+      int incomingPending = 0;
+      try {
+        final incoming = await api.getIncomingUnlockRequests(status: 'pending');
+        incomingPending = incoming.length;
+      } catch (_) {}
+
+      // Recover any awaitingApproval PendingChange if user force-closed app before consume completed
+      final pending = storage.getActivePendingChange();
+      if (pending != null &&
+          pending.status == PendingChangeStatus.awaitingApproval &&
+          pending.requestId != null) {
+        try {
+          final latestReq = await api.getUnlockRequestDetail(pending.requestId!);
+          if (latestReq.status == 'approved') {
+            final key = await storage.getOrCreateConsumeKey(latestReq.id);
+            await api.consumeUnlockRequest(latestReq.id, key);
+            final nowUtc = await nativeBridge.getTrustedNowUtc();
+            await storage.applyConsumedCommitmentPendingChange(nowUtc);
+          } else if (latestReq.isFinalForPolling && latestReq.status != 'consumed') {
+            await storage.cancelActivePendingChange();
+          }
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        setState(() {
+          _isCommitmentMode = modeState.isCommitmentMode;
+          _incomingTrustedRequestsCount = incomingPending;
+          _activePendingChange = storage.getActivePendingChange();
+        });
+      }
+    } catch (_) {
+      // Fail-closed: keep cached commitment mode when offline
+    }
   }
 
   String _formatDuration(Duration duration) {
@@ -1514,7 +1609,10 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
               // 2. RINGKASAN PROGRES (Metrik yang tenang & berguna)
               _buildProgressSummary(displayStreak),
 
-              const SizedBox(height: 28),
+              const SizedBox(height: 16),
+              _buildTrustedPersonDashboardCard(),
+
+              const SizedBox(height: 24),
 
               // 3. SECTION: KUOTA HARIAN
               if (_quotas.isNotEmpty) ...[
@@ -1601,6 +1699,39 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
               ),
             ],
           ),
+          if (pending.status == PendingChangeStatus.awaitingApproval && pending.requestId != null) ...[
+            const SizedBox(height: 10),
+            JedaButton(
+              label: 'Cek Status Persetujuan',
+              variant: JedaButtonVariant.secondary,
+              onPressed: () async {
+                try {
+                  final api = ref.read(apiServiceProvider);
+                  final storage = ref.read(storageServiceProvider);
+                  final nativeBridge = ref.read(nativeBridgeServiceProvider);
+                  final req = await api.getUnlockRequestDetail(pending.requestId!);
+                  if (!mounted) return;
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => RequestStatusScreen(
+                        initialRequest: req,
+                        apiOverride: api,
+                        onConsumed: (_) async {
+                          final nowUtc = await nativeBridge.getTrustedNowUtc();
+                          await storage.applyConsumedCommitmentPendingChange(nowUtc);
+                        },
+                        onTerminalNotApproved: () {
+                          storage.cancelActivePendingChange();
+                        },
+                      ),
+                    ),
+                  );
+                  _initData();
+                } catch (_) {}
+              },
+            ),
+          ],
           if (!isAwaitingConfirm && !isKomitmen) ...[
             const SizedBox(height: 8),
             Container(
@@ -1763,6 +1894,81 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             style: JedaTypography.bodySecondary.copyWith(color: JedaColors.primaryDark.withValues(alpha: 0.8)),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTrustedPersonDashboardCard() {
+    return JedaCard(
+      padding: const EdgeInsets.all(14),
+      child: InkWell(
+        borderRadius: JedaRadii.borderR12,
+        onTap: () {
+          final target = _incomingTrustedRequestsCount > 0
+              ? const IncomingRequestsScreen()
+              : const TrustedPersonScreen();
+          Navigator.push(context, MaterialPageRoute(builder: (_) => target))
+              .then((_) => _initData());
+        },
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: _incomingTrustedRequestsCount > 0
+                    ? JedaColors.warningSoft
+                    : JedaColors.primarySoft,
+                borderRadius: JedaRadii.borderR12,
+              ),
+              child: Icon(
+                _incomingTrustedRequestsCount > 0
+                    ? Icons.notifications_active_outlined
+                    : Icons.verified_user_outlined,
+                color: _incomingTrustedRequestsCount > 0
+                    ? JedaColors.warning
+                    : JedaColors.primaryDark,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text('Orang Terpercaya', style: JedaTypography.labelBold),
+                      const SizedBox(width: 8),
+                      JedaBadge(
+                        label: _isCommitmentMode ? 'Komitmen' : 'Mandiri',
+                        variant: _isCommitmentMode
+                            ? JedaBadgeVariant.success
+                            : JedaBadgeVariant.neutral,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _incomingTrustedRequestsCount > 0
+                        ? '$_incomingTrustedRequestsCount permintaan menunggu persetujuanmu'
+                        : _isCommitmentMode
+                            ? 'Mode Komitmen aktif — ketuk untuk melihat detail'
+                            : 'Tambah akuntabilitas dengan satu orang yang kamu percaya',
+                    style: JedaTypography.caption.copyWith(
+                      color: _incomingTrustedRequestsCount > 0
+                          ? JedaColors.warning
+                          : JedaColors.textSecondary,
+                      fontWeight: _incomingTrustedRequestsCount > 0
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: JedaColors.textTertiary),
+          ],
+        ),
       ),
     );
   }

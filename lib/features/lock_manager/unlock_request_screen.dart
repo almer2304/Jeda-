@@ -5,8 +5,10 @@ import 'package:uuid/uuid.dart';
 import '../../core/policy/friction_ladder.dart';
 import '../../core/policy/intent_validator.dart';
 import '../../core/policy/policy_constants.dart';
+import '../../core/services/api_service.dart';
 import '../../core/services/streak_service.dart';
 import '../../core/services/unlock_attempts_db.dart';
+import '../trusted/request_status_screen.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
 import '../../core/theme/jeda_typography.dart';
@@ -64,6 +66,7 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
       final kindStr = (ctx['restrictionKind'] as String?) ?? 'schedule';
       final isDemo = (ctx['isDemo'] as bool?) ?? false;
       final isChallenge = (ctx['isChallenge'] as bool?) ?? false;
+      final isCommitmentMode = (ctx['isCommitmentMode'] as bool?) ?? false;
       final grantedToday = (ctx['grantedPassesToday'] as num?)?.toInt() ?? 0;
       final lastPassEndedUtc = (ctx['lastPassEndedUtc'] as num?)?.toInt() ?? 0;
       final trustedNowMs = (ctx['trustedNowUtc'] as num?)?.toInt() ??
@@ -97,7 +100,7 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
 
       final step = FrictionLadder.ladderFor(
         attemptNoToday: grantedToday + 1,
-        mode: EnforcementMode.mandiri,
+        mode: isCommitmentMode ? EnforcementMode.komitmen : EnforcementMode.mandiri,
         restrictionKind: restrictionKind,
         isChallengeLinked: isChallenge,
         isDemo: isDemo,
@@ -118,7 +121,7 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
 
       if (step.blocked) {
         await _recordAttempt(UnlockAttemptOutcome.blocked, grantedMinutes: 0);
-      } else if (!step.warnStreakBreak && !step.requiresApproval) {
+      } else if (!step.warnStreakBreak) {
         _startBreathPause();
       }
     } catch (e) {
@@ -206,6 +209,52 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
       _submitting = true;
       _validationError = null;
     });
+
+    if (step.requiresApproval) {
+      // T15c Mode Komitmen (4th+ pass): send temp_pass approval request to trusted person
+      try {
+        final api = ApiService();
+        final req = await api.createUnlockRequest(
+          kind: 'temp_pass',
+          appLabel: _appLabel,
+          reason: _intentController.text.trim(),
+        );
+        await _recordAttempt(
+          UnlockAttemptOutcome.approvalRequested,
+          grantedMinutes: 0,
+        );
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RequestStatusScreen(
+              initialRequest: req,
+              apiOverride: api,
+              onConsumed: (result) async {
+                await _recordAttempt(
+                  UnlockAttemptOutcome.passGranted,
+                  grantedMinutes: result.requestedMinutes,
+                );
+                await _channel.invokeMethod('grantTemporaryPass', {
+                  'packageName': _packageName,
+                  'intentText': _intentController.text.trim(),
+                  'durationMinutes': result.requestedMinutes,
+                });
+              },
+            ),
+          ),
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _submitting = false;
+            _validationError = 'Butuh internet untuk meminta persetujuan ($e). Kunci tetap berlaku.';
+          });
+        }
+      }
+      return;
+    }
 
     await _recordAttempt(
       UnlockAttemptOutcome.passGranted,
@@ -385,12 +434,20 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Privasi: niat tertulis hanya disimpan lokal di perangkatmu (tidak dikirim ke server kecuali saat meminta persetujuan Orang Terpercaya).',
-            style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
+            step.requiresApproval
+                ? 'Niat ini akan dikirim ke orang terpercayamu untuk meminta persetujuan izin buka 10 menit.'
+                : 'Privasi: niat tertulis hanya disimpan lokal di perangkatmu (tidak dikirim ke server kecuali saat meminta persetujuan Orang Terpercaya).',
+            style: JedaTypography.caption.copyWith(
+              color: step.requiresApproval ? JedaColors.warning : JedaColors.textTertiary,
+            ),
           ),
           const SizedBox(height: 20),
           JedaButton(
-            label: _submitting ? 'Membuka...' : 'Buka ${step.durationMinutes} Menit',
+            label: _submitting
+                ? (step.requiresApproval ? 'Mengirim permintaan...' : 'Membuka...')
+                : (step.requiresApproval
+                    ? 'Minta persetujuan orang terpercaya'
+                    : 'Buka ${step.durationMinutes} Menit'),
             onPressed: _submitting ? null : _submitGrantPass,
             variant: JedaButtonVariant.primary,
           ),

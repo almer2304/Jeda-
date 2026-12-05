@@ -11,6 +11,7 @@ import '../../core/widgets/jeda_button.dart';
 import '../../core/widgets/jeda_card.dart';
 import '../../core/widgets/vendor_autostart_guide_card.dart';
 import '../auth/login_screen.dart';
+import '../trusted/trusted_person_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -403,6 +404,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
           VendorAutostartGuideCard(detectedManufacturer: _manufacturer),
+
+          const SizedBox(height: 24),
+          _buildSectionHeader('Akuntabilitas Sosial'),
+          JedaCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: ListTile(
+              leading: const Icon(Icons.verified_user_outlined, color: JedaColors.primaryDark),
+              title: const Text('Orang Terpercaya', style: JedaTypography.labelBold),
+              subtitle: const Text(
+                'Atur Mode Komitmen, undangan orang terpercaya, dan permintaan persetujuan.',
+                style: JedaTypography.caption,
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, color: JedaColors.textTertiary),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const TrustedPersonScreen()),
+                );
+              },
+            ),
+          ),
 
           const SizedBox(height: 24),
           _buildSectionHeader('Mode Demo (Evaluasi)'),
