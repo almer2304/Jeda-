@@ -36,10 +36,18 @@ Dokumen ini telah diselaraskan dengan **Master Prompt Final** (menggantikan `JED
 | `LOOSEN_CONFIRM_WINDOW_HOURS` | 24 | 24 |
 | `LOOSEN_MIN_DAYS_BETWEEN_APPROVED` | 4 | 4 (lewati untuk item demo) |
 | `GRACE_PERIOD_MINUTES` | 5 | 5 |
-| `TRUSTED_REMOVAL_COOLDOWN_HOURS` | 72 | 2 menit |
+| `TRUSTED_INVITE_TTL_DAYS` | 7 | 7 |
+| `TRUSTED_REMOVAL_COOLDOWN_HOURS` | 72 | 72 (uji via env non-prod) |
+| `TRUSTED_INVITES_PER_DAY` | 5 | 5 |
+| `MAX_OWNERS_PER_TRUSTED` | 5 | 5 |
 | `UNLOCK_REQUEST_TTL_MINUTES` | 15 | 15 |
-| `UNLOCK_REQUESTS_PER_DAY` | 5 | 5 |
-| `HEARTBEAT_STALE_HOURS` | 8 | 8 |
+| `APPROVAL_CONSUME_WINDOW_MINUTES` | 10 | 10 |
+| `UNLOCK_REQUESTS_PER_DAY` | 5 (hari lokal server WIB) | 5 |
+| `REASON_MIN_CHARS` / `REASON_MAX_CHARS` | 15 / 280 | 15 / 280 |
+| `POLL_INTERVAL_SECONDS` | 3 | 3 |
+| `KOMITMEN_LOOSEN_EXTRA_WAIT_HOURS` | 0 | 0 |
+| `UNLOCK_REQUEST_RETENTION_DAYS` | 30 | 30 |
+| `TAMPER_ALERT_MIN_INTERVAL_MINUTES` (T15d-1) | 30 | 30 |
 
 ---
 
@@ -71,5 +79,21 @@ Dokumen ini telah diselaraskan dengan **Master Prompt Final** (menggantikan `JED
 ### 5. Streak — Audit Read-Only *(STOP & LAPORKAN)* → Redesain
 - Audit penuh jalur streak lokal & server; setelah disetujui, redesain berbasis `daily_log(date_local, izin_dipakai, hari_bebas)` (idempoten, hari tanpa kunci tidak menambah/memutus, efek api di tahap akhir).
 
-### 6. T15 — Orang Terpercaya (+ Heartbeat jika E2E selesai sebelum 14 Des) *(STOP SEBELUM MULAI)*
-- Migrasi `005_trusted_person.sql`, endpoint + tes supertest 3 akun, FCM push netral + fallback tabel `notifications` + polling 3 dtk, klien Flutter, dan (bila waktu cukup) `WorkManager` heartbeat + GitHub Actions cron (`CRON_SECRET`).
+### 6. T15 — Orang Terpercaya, Persetujuan, & Notifikasi *(Final Spec)*
+- **Tujuan:** Akuntabilitas sosial (friksi & akuntabilitas, bukan keamanan mutlak; Jeda tidak memverifikasi identitas fisik orang terpercaya).
+- **Keputusan Desain Final:**
+  - Hanya pengguna yang **saling follow** (diverifikasi di server); maks 1 hubungan terbuka (`invited`/`active`/`pending_removal`) per pemilik; maks `MAX_OWNERS_PER_TRUSTED` (5) pemilik per orang terpercaya.
+  - **Mode Komitmen** = ada hubungan `active` atau `pending_removal`; selain itu **Mode Mandiri**. Cache klien bersifat **fail-closed** (jika cache berkata Komitmen, tetap Komitmen offline hingga server memastikan sebaliknya).
+  - Mengakhiri hubungan (oleh pemilik atau orang terpercaya) → `pending_removal` efektif setelah **72 jam** (pemohon bisa membatalkan; tanpa persetujuan otomatis).
+  - Jenis permintaan: `temp_pass` (izin ke-4+ di Komitmen → 10 menit, tetap tercatat di `unlock_attempts` & `daily_log`) dan `loosen_rule` (pelonggaran aturan di Komitmen → menggantikan tunggu 24/72 jam & konfirmasi mandiri, berlaku pada `max(consume + KOMITMEN_LOOSEN_EXTRA_WAIT_HOURS, akhir jendela aktif)`). Kunci tantangan & Detox penuh tetap tidak bisa dibuka/dilonggarkan; kunci demo tetap terisolasi.
+  - Privasi: orang terpercaya hanya melihat nama pemohon, `app_label`, durasi/`change_summary`, dan `reason` (tidak melihat riwayat pemakaian/daftar aplikasi/aturan lengkap). Push FCM & notifikasi memakai teks **netral**.
+  - Status kedaluwarsa & penyelesaian `pending_removal` dihitung **lazy** (tanpa cron) dengan `UPDATE` bersyarat atomik.
+  - Dependency baru yang disetujui: hanya `firebase_messaging` di T15b (alasan: membangunkan HP orang terpercaya saat ada permintaan/undangan).
+- **Sub-tahap & Titik Henti:**
+  - **T15a (Backend — STOP & LAPORKAN sebelum migrasi 005 & smoke test produksi):** `src/config/policy.js`, migrasi idempoten `src/db/migrations/005_trusted_person.sql` (`trusted_relations`, `unlock_requests`, `devices`), router `trusted.routes.js`, `unlockRequest.routes.js`, `device.routes.js`, notifikasi tabel `notifications` + push FCM netral (graceful fallback + hapus token invalid), tes 3 akun `tests/trusted_person.test.js`, perluasan `tests/schema_otp.test.js`, dan pembaruan `DEPLOY_CHECKLIST.md`.
+  - **T15b (FCM Klien) + T15c (Flutter UI & Integrasi T13/T14 — buat tag `pre-t15` sebelum mulai; STOP & LAPORKAN):** `firebase_messaging`, registrasi perangkat, fallback polling 3 dtk, `TrustedModeResolver`, layar Orang Terpercaya / Undangan / Permintaan Masuk / Status Permintaan, integrasi `ladderFor` & `RuleChangeGate`, audit manifest hasil merge di `PERMISSIONS.md`, dan `docs/MANUAL_TEST_T15.md`.
+  - **T15d-1 (Opsional — Peringatan Perlindungan Berubah, hanya jika T15a–c E2E di 2 akun sebelum 14 Des):** `device_secret` hash + native `TamperAlertSender` (`HttpURLConnection` tanpa dependency baru) + throttle `TAMPER_ALERT_MIN_INTERVAL_MINUTES = 30`. *(T15d-2 Heartbeat terjadwal ditunda dan dicatat di `AUDIT.md`.)*
+- **KEPUTUSAN AGEN (Fail-closed & Konservatif):**
+  - `UNLOCK_REQUESTS_PER_DAY` (5/hari) dan `TRUSTED_INVITES_PER_DAY` (5/hari) dihitung per hari kalender WIB (`Asia/Jakarta`, `UTC+7`) di server menggunakan batas awal hari WIB.
+  - Pengambilan `GET /unlock-requests/incoming` membersihkan maksimal 50 baris kedaluwarsa yang lebih tua dari `UNLOCK_REQUEST_RETENTION_DAYS` (30 hari) secara lazy agar query tetap ringan.
+  - `POST /unlock-requests/:id/decision` & `POST /unlock-requests/:id/cancel` & `POST /unlock-requests/:id/consume` mengembalikan `404` apabila pemanggil bukan peserta yang berwenang (anti-IDOR), dan `409` untuk konflik status pada peserta yang sah.
