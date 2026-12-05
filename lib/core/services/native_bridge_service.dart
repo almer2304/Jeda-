@@ -194,6 +194,14 @@ class NativeBridgeService {
     }
   }
 
+  Future<void> setCommitmentMode(bool isCommitment) async {
+    try {
+      await _channel.invokeMethod('setCommitmentMode', {'isCommitment': isCommitment});
+    } on MissingPluginException {
+      // Safe fallback in unit/widget tests
+    } catch (_) {}
+  }
+
   Stream<String> get appBlockedEvents {
     return _eventChannel.receiveBroadcastStream().map((dynamic event) => event.toString());
   }

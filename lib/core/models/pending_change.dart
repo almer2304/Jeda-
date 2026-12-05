@@ -5,6 +5,7 @@ enum PendingChangeKind { editLock, deleteLock, editQuota, deleteQuota }
 
 enum PendingChangeStatus {
   pending,
+  awaitingApproval,
   awaitingConfirmation,
   applied,
   cancelled,
@@ -28,6 +29,9 @@ class PendingChange {
   final DateTime confirmDeadlineUtc;
   final PendingChangeStatus status;
   final String modeAtRequest; // 'mandiri' | 'komitmen'
+  final String? requestId; // T15 server unlock_request ID when awaitingApproval
+  final String? consumeIdempotencyKey; // T15 persisted idempotency key for consume retry
+  final DateTime? activeWindowEndUtc; // T15 active lock window end for komitmen loosen apply
 
   const PendingChange({
     required this.id,
@@ -43,6 +47,9 @@ class PendingChange {
     required this.confirmDeadlineUtc,
     required this.status,
     required this.modeAtRequest,
+    this.requestId,
+    this.consumeIdempotencyKey,
+    this.activeWindowEndUtc,
   });
 
   bool get isTerminal =>
@@ -56,8 +63,15 @@ class PendingChange {
   /// Pure status transition at [nowUtc] (fail-closed: never auto-applies without confirmation).
   PendingChangeStatus statusAt(DateTime nowUtc) {
     if (isTerminal) return status;
-    // Commitment mode stays pending until trusted person approves (T15)
-    if (modeAtRequest == 'komitmen') return status;
+    // Commitment mode stays awaitingApproval until trusted person approves & client consumes (T15)
+    if (status == PendingChangeStatus.awaitingApproval) return status;
+    if (modeAtRequest == 'komitmen' && status == PendingChangeStatus.pending) {
+      // After consume, if active window has ended, ready to apply
+      if (!nowUtc.isBefore(effectiveAtUtc)) {
+        return PendingChangeStatus.awaitingConfirmation;
+      }
+      return PendingChangeStatus.pending;
+    }
     if (!nowUtc.isBefore(confirmDeadlineUtc)) {
       return PendingChangeStatus.expired;
     }
@@ -67,7 +81,12 @@ class PendingChange {
     return PendingChangeStatus.pending;
   }
 
-  PendingChange copyWith({PendingChangeStatus? status}) {
+  PendingChange copyWith({
+    PendingChangeStatus? status,
+    DateTime? effectiveAtUtc,
+    String? requestId,
+    String? consumeIdempotencyKey,
+  }) {
     return PendingChange(
       id: id,
       lockId: lockId,
@@ -78,10 +97,13 @@ class PendingChange {
       reason: reason,
       severity: severity,
       requestedAtUtc: requestedAtUtc,
-      effectiveAtUtc: effectiveAtUtc,
+      effectiveAtUtc: effectiveAtUtc ?? this.effectiveAtUtc,
       confirmDeadlineUtc: confirmDeadlineUtc,
       status: status ?? this.status,
       modeAtRequest: modeAtRequest,
+      requestId: requestId ?? this.requestId,
+      consumeIdempotencyKey: consumeIdempotencyKey ?? this.consumeIdempotencyKey,
+      activeWindowEndUtc: activeWindowEndUtc,
     );
   }
 
@@ -99,6 +121,9 @@ class PendingChange {
         'confirm_deadline_utc': confirmDeadlineUtc.toUtc().toIso8601String(),
         'status': status.name,
         'mode_at_request': modeAtRequest,
+        if (requestId != null) 'request_id': requestId,
+        if (consumeIdempotencyKey != null) 'consume_idempotency_key': consumeIdempotencyKey,
+        if (activeWindowEndUtc != null) 'active_window_end_utc': activeWindowEndUtc!.toUtc().toIso8601String(),
       };
 
   factory PendingChange.fromJson(Map<String, dynamic> map) {
@@ -125,6 +150,11 @@ class PendingChange {
         orElse: () => PendingChangeStatus.pending,
       ),
       modeAtRequest: (map['mode_at_request'] as String?) ?? 'mandiri',
+      requestId: map['request_id'] as String?,
+      consumeIdempotencyKey: map['consume_idempotency_key'] as String?,
+      activeWindowEndUtc: map['active_window_end_utc'] != null
+          ? DateTime.parse(map['active_window_end_utc'] as String).toUtc()
+          : null,
     );
   }
 

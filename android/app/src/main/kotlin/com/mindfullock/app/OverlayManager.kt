@@ -309,18 +309,34 @@ class OverlayManager private constructor(context: Context) {
             }
             btnContainer.addView(backButton)
 
-            // T14b unified single button ("Minta izin buka") — disabled for Detox Penuh & challenge locks
+            // T14b + T15c unified button — disabled for Detox Penuh & challenge locks
+            val isCommitmentMode = BlockRulesManager.getSafePrefs(appContext)
+                ?.getBoolean("is_commitment_mode", false) ?: false
             if (!isDetox && !isChallenge) {
-                if (remainingPasses > 0) {
+                if (remainingPasses > 0 || (isCommitmentMode && !isDemo)) {
+                    if (remainingPasses == 0 && isCommitmentMode && !isDemo) {
+                        val approvalHint = TextView(appContext).apply {
+                            text = "Butuh persetujuan orang terpercaya"
+                            textSize = 12.5f
+                            setTextColor(Color.parseColor("#8C4A1F"))
+                            paint.isFakeBoldText = true
+                            gravity = Gravity.CENTER
+                            setPadding(0, 12, 0, 0)
+                        }
+                        btnContainer.addView(approvalHint)
+                    }
                     val requestPassButton = Button(appContext).apply {
-                        text = "Minta izin buka"
+                        text = if (remainingPasses == 0 && isCommitmentMode && !isDemo)
+                            "Minta persetujuan orang terpercaya"
+                        else
+                            "Minta izin buka"
                         setBackgroundColor(Color.parseColor("#EAE3D5"))
                         setTextColor(Color.parseColor("#2D2D2D"))
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply {
-                            setMargins(0, 16, 0, 0)
+                            setMargins(0, 12, 0, 0)
                         }
                         setOnClickListener {
                             val launchIntent = Intent(appContext, UnlockRequestActivity::class.java).apply {
@@ -338,6 +354,7 @@ class OverlayManager private constructor(context: Context) {
                                 )
                                 putExtra(UnlockRequestActivity.EXTRA_IS_DEMO, isDemo)
                                 putExtra(UnlockRequestActivity.EXTRA_IS_CHALLENGE, isChallenge)
+                                putExtra(UnlockRequestActivity.EXTRA_IS_COMMITMENT, isCommitmentMode)
                                 putExtra(
                                     UnlockRequestActivity.EXTRA_LAUNCH_ELAPSED_MS,
                                     SystemClock.elapsedRealtime()

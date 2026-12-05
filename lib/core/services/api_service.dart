@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../constants/api_constants.dart';
 import '../models/api_models.dart';
+import '../models/trusted_models.dart';
 import 'native_bridge_service.dart';
 
 final apiServiceProvider = Provider<ApiService>((ref) {
@@ -561,6 +562,198 @@ class ApiService {
       );
     } on DioException catch (e) {
       debugPrint("Failed to mark notifications read: '${e.message}'.");
+    }
+  }
+
+  // =========================================================================
+  // T15 — TRUSTED PERSON, UNLOCK REQUESTS, & DEVICES
+  // =========================================================================
+
+  Future<void> registerDevice({
+    required String deviceId,
+    String? fcmToken,
+    String? appVersion,
+  }) async {
+    try {
+      await _dio.post(
+        ApiConstants.devicesRegister,
+        data: {
+          'device_id': deviceId,
+          if (fcmToken != null) 'fcm_token': fcmToken,
+          if (appVersion != null) 'app_version': appVersion,
+          'platform': 'android',
+        },
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<TrustedMeSnapshot> getTrustedMe() async {
+    try {
+      final res = await _dio.get(ApiConstants.trustedMe);
+      return TrustedMeSnapshot.fromJson(
+        res.data as Map<String, dynamic>,
+        fetchedAtUtc: DateTime.now().toUtc(),
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<TrustedRelation> inviteTrustedPerson(String trustedUserId) async {
+    try {
+      final res = await _dio.post(
+        ApiConstants.trustedInvite,
+        data: {'trusted_user_id': trustedUserId},
+      );
+      return TrustedRelation.fromJson(
+        res.data['relation'] as Map<String, dynamic>,
+        asOwner: true,
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<TrustedRelation> respondTrustedInvite(String relationId, String action) async {
+    try {
+      final res = await _dio.post(
+        ApiConstants.trustedRespond(relationId),
+        data: {'action': action},
+      );
+      return TrustedRelation.fromJson(
+        res.data['relation'] as Map<String, dynamic>,
+        asOwner: false,
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<TrustedRelation> cancelTrustedInvite(String relationId) async {
+    try {
+      final res = await _dio.post(ApiConstants.trustedCancelInvite(relationId));
+      return TrustedRelation.fromJson(
+        res.data['relation'] as Map<String, dynamic>,
+        asOwner: true,
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<TrustedRelation> requestTrustedRemoval(String relationId, {required bool asOwner}) async {
+    try {
+      final res = await _dio.post(ApiConstants.trustedRemove(relationId));
+      return TrustedRelation.fromJson(
+        res.data['relation'] as Map<String, dynamic>,
+        asOwner: asOwner,
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<TrustedRelation> cancelTrustedRemoval(String relationId, {required bool asOwner}) async {
+    try {
+      final res = await _dio.post(ApiConstants.trustedCancelRemoval(relationId));
+      return TrustedRelation.fromJson(
+        res.data['relation'] as Map<String, dynamic>,
+        asOwner: asOwner,
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<UnlockRequestModel> createUnlockRequest({
+    required String kind,
+    required String appLabel,
+    String? changeSummary,
+    required String reason,
+  }) async {
+    try {
+      final res = await _dio.post(
+        ApiConstants.unlockRequests,
+        data: {
+          'kind': kind,
+          'app_label': appLabel,
+          if (changeSummary != null) 'change_summary': changeSummary,
+          'reason': reason,
+        },
+      );
+      return UnlockRequestModel.fromJson(res.data['request'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<List<UnlockRequestModel>> getIncomingUnlockRequests({String status = 'pending'}) async {
+    try {
+      final res = await _dio.get(
+        ApiConstants.unlockRequestsIncoming,
+        queryParameters: {'status': status},
+      );
+      final list = (res.data['requests'] as List?) ?? const [];
+      return list.whereType<Map<String, dynamic>>().map(UnlockRequestModel.fromJson).toList();
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<List<UnlockRequestModel>> getMyUnlockRequests({int limit = 10}) async {
+    try {
+      final res = await _dio.get(
+        ApiConstants.unlockRequestsMine,
+        queryParameters: {'limit': limit},
+      );
+      final list = (res.data['requests'] as List?) ?? const [];
+      return list.whereType<Map<String, dynamic>>().map(UnlockRequestModel.fromJson).toList();
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<UnlockRequestModel> getUnlockRequestDetail(String requestId) async {
+    try {
+      final res = await _dio.get(ApiConstants.unlockRequestDetail(requestId));
+      return UnlockRequestModel.fromJson(res.data['request'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<UnlockRequestModel> decideUnlockRequest(String requestId, String action) async {
+    try {
+      final res = await _dio.post(
+        ApiConstants.unlockRequestDecision(requestId),
+        data: {'action': action},
+      );
+      return UnlockRequestModel.fromJson(res.data['request'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<UnlockRequestModel> cancelUnlockRequest(String requestId) async {
+    try {
+      final res = await _dio.post(ApiConstants.unlockRequestCancel(requestId));
+      return UnlockRequestModel.fromJson(res.data['request'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<ConsumeResult> consumeUnlockRequest(String requestId, String idempotencyKey) async {
+    try {
+      final res = await _dio.post(
+        ApiConstants.unlockRequestConsume(requestId),
+        data: {'idempotency_key': idempotencyKey},
+      );
+      return ConsumeResult.fromJson(res.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _handleError(e);
     }
   }
 

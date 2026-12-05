@@ -26,6 +26,7 @@ class UnlockRequestActivity : FlutterActivity() {
         const val EXTRA_RESTRICTION_KIND = "restriction_kind"
         const val EXTRA_IS_DEMO = "is_demo"
         const val EXTRA_IS_CHALLENGE = "is_challenge"
+        const val EXTRA_IS_COMMITMENT = "is_commitment"
         const val EXTRA_LAUNCH_ELAPSED_MS = "launch_elapsed_ms"
     }
 
@@ -56,6 +57,8 @@ class UnlockRequestActivity : FlutterActivity() {
                         val kind = intent?.getStringExtra(EXTRA_RESTRICTION_KIND) ?: "schedule"
                         val isDemo = intent?.getBooleanExtra(EXTRA_IS_DEMO, false) ?: false
                         val isChallenge = intent?.getBooleanExtra(EXTRA_IS_CHALLENGE, false) ?: false
+                        val isCommitment = intent?.getBooleanExtra(EXTRA_IS_COMMITMENT, false)
+                            ?: (BlockRulesManager.getSafePrefs(this)?.getBoolean("is_commitment_mode", false) ?: false)
 
                         result.success(
                             mapOf(
@@ -65,6 +68,7 @@ class UnlockRequestActivity : FlutterActivity() {
                                 "restrictionKind" to kind,
                                 "isDemo" to isDemo,
                                 "isChallenge" to isChallenge,
+                                "isCommitmentMode" to isCommitment,
                                 "coldStartMs" to coldStartMs,
                                 "grantedPassesToday" to TemporaryPassManager.getGrantedPassesToday(this),
                                 "lastPassEndedUtc" to TemporaryPassManager.getLastPassEndedUtc(this),

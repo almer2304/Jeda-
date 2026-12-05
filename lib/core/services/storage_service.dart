@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../models/lock_entry.dart';
 import '../models/pending_change.dart';
 import '../models/quota_entry.dart';
+import '../models/trusted_models.dart';
 import '../policy/rule_change_gate.dart';
 import '../policy/policy_constants.dart';
+import '../policy/trusted_mode_resolver.dart';
 
 final storageServiceProvider = Provider<StorageService>((ref) {
   return StorageService();
@@ -327,6 +331,10 @@ class StorageService {
 
   bool isCommitmentMode() {
     try {
+      final cached = getCachedTrustedMe();
+      if (cached != null) {
+        return TrustedModeResolver.resolve(cachedSnapshot: cached).isCommitmentMode;
+      }
       return _statsBox.get('commitment_mode_enabled', defaultValue: false) as bool;
     } catch (_) {
       return false;
@@ -335,6 +343,103 @@ class StorageService {
 
   Future<void> setCommitmentMode(bool enabled) async {
     await _statsBox.put('commitment_mode_enabled', enabled);
+  }
+
+  /// Random per-install UUID persisted locally for `POST /devices/register` (T15b).
+  Future<String> getOrCreateDeviceId() async {
+    final existing = _statsBox.get('device_id') as String?;
+    if (existing != null && existing.isNotEmpty) return existing;
+    final generated = const Uuid().v4();
+    await _statsBox.put('device_id', generated);
+    return generated;
+  }
+
+  TrustedMeSnapshot? getCachedTrustedMe() {
+    try {
+      final raw = _statsBox.get('trusted_me_cache_json') as String?;
+      if (raw == null || raw.isEmpty) return null;
+      return TrustedMeSnapshot.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<TrustedModeState> saveCachedTrustedMe(TrustedMeSnapshot snapshot) async {
+    await _statsBox.put('trusted_me_cache_json', jsonEncode(snapshot.toJson()));
+    final modeState = TrustedModeResolver.resolve(serverSnapshot: snapshot);
+    await setCommitmentMode(modeState.isCommitmentMode);
+    return modeState;
+  }
+
+  Future<void> clearTrustedCacheOnLogout() async {
+    await _statsBox.delete('trusted_me_cache_json');
+    await setCommitmentMode(false);
+  }
+
+  /// Persists an idempotency key BEFORE calling `POST /unlock-requests/:id/consume`
+  /// so crash/network retries reuse the exact same key (T15c §6.4).
+  Future<String> getOrCreateConsumeKey(String requestId) async {
+    final storageKey = 'consume_key_$requestId';
+    final existing = _statsBox.get(storageKey) as String?;
+    if (existing != null && existing.isNotEmpty) return existing;
+    final created = const Uuid().v4();
+    await _statsBox.put(storageKey, created);
+    return created;
+  }
+
+  Future<void> clearConsumeKey(String requestId) async {
+    await _statsBox.delete('consume_key_$requestId');
+  }
+
+  /// Applies a Mode Komitmen `loosen_rule` PendingChange after server `consume` succeeds.
+  /// Effective at `max(consumeTimeUtc + KOMITMEN_LOOSEN_EXTRA_WAIT_HOURS, activeWindowEndUtc)`.
+  Future<bool> applyConsumedCommitmentPendingChange(DateTime consumeTimeUtc) async {
+    final current = getActivePendingChange();
+    if (current == null) return false;
+    final effectiveAt = TrustedModeResolver.computeCommitmentLoosenEffectiveAt(
+      consumeTimeUtc: consumeTimeUtc,
+      activeWindowEndUtc: current.activeWindowEndUtc,
+    );
+    if (effectiveAt.isAfter(consumeTimeUtc)) {
+      await savePendingChange(
+        current.copyWith(
+          status: PendingChangeStatus.pending,
+          effectiveAtUtc: effectiveAt,
+        ),
+      );
+      return false;
+    }
+
+    await _applyPendingChangeMutation(current);
+    await savePendingChange(current.copyWith(status: PendingChangeStatus.applied));
+    await recordApprovedLoosen(consumeTimeUtc);
+    if (current.requestId != null) {
+      await clearConsumeKey(current.requestId!);
+    }
+    return true;
+  }
+
+  Future<void> _applyPendingChangeMutation(PendingChange current) async {
+    switch (current.kind) {
+      case PendingChangeKind.deleteLock:
+        await removeLock(current.lockId);
+        break;
+      case PendingChangeKind.editLock:
+        if (current.newJson != null) {
+          final updatedLock = RulePayloadCodec.decodeLock(current.newJson!);
+          await _lockBox.put(updatedLock.id, updatedLock);
+        }
+        break;
+      case PendingChangeKind.deleteQuota:
+        await removeQuota(current.lockId);
+        break;
+      case PendingChangeKind.editQuota:
+        if (current.newJson != null) {
+          final updatedQuota = RulePayloadCodec.decodeQuota(current.newJson!);
+          await _quotaBox.put(updatedQuota.id, updatedQuota);
+        }
+        break;
+    }
   }
 
   PendingChange? getActivePendingChange() {

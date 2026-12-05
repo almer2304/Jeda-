@@ -424,6 +424,14 @@ class MainActivity : FlutterActivity() {
                     "getTrustedNowUtc" -> {
                         result.success(ClockGuard.trustedNowUtc(this))
                     }
+                    "setCommitmentMode" -> {
+                        val isCommitment = call.argument<Boolean>("isCommitment") ?: false
+                        BlockRulesManager.getSafePrefs(this)
+                            ?.edit()
+                            ?.putBoolean("is_commitment_mode", isCommitment)
+                            ?.apply()
+                        result.success(true)
+                    }
                     "syncServerTimeUtc" -> {
                         val serverUtcMs = call.argument<Number>("server_utc_ms")?.toLong() ?: 0L
                         val reanchored = ClockGuard.syncServerTimeUtc(this, serverUtcMs)

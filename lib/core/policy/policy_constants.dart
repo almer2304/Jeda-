@@ -25,12 +25,20 @@ class PolicyConstants {
   static const int loosenMinDaysBetweenApproved = 4;
   static const int gracePeriodMinutes = 5;
 
-  // T15 — Trusted person & heartbeat
+  // T15 — Trusted person, approval flow, & notifications (mirrors backend src/config/policy.js)
+  static const int trustedInviteTtlDays = 7;
   static const int trustedRemovalCooldownHours = 72;
-  static const int demoTrustedRemovalCooldownMinutes = 2;
+  static const int trustedInvitesPerDay = 5;
+  static const int maxOwnersPerTrusted = 5;
   static const int unlockRequestTtlMinutes = 15;
+  static const int approvalConsumeWindowMinutes = 10;
   static const int unlockRequestsPerDay = 5;
-  static const int heartbeatStaleHours = 8;
+  static const int reasonMinChars = 15;
+  static const int reasonMaxChars = 280;
+  static const int pollIntervalSeconds = 3;
+  static const int komitmenLoosenExtraWaitHours = 0;
+  static const int unlockRequestRetentionDays = 30;
+  static const int tamperAlertMinIntervalMinutes = 30;
 
   // ClockGuard server-time drift threshold
   static const int clockDriftThresholdMinutes = 5;

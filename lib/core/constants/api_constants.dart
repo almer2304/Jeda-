@@ -50,4 +50,22 @@ class ApiConstants {
   // Notification endpoints
   static const String notifications = '/notifications';
   static const String markNotificationsRead = '/notifications/read';
+
+  // T15 — Trusted Person, Unlock Requests, & Devices
+  static const String trustedInvite = '/trusted/invite';
+  static const String trustedMe = '/trusted/me';
+  static String trustedRespond(String id) => '/trusted/$id/respond';
+  static String trustedCancelInvite(String id) => '/trusted/$id/cancel-invite';
+  static String trustedRemove(String id) => '/trusted/$id/remove';
+  static String trustedCancelRemoval(String id) => '/trusted/$id/cancel-removal';
+
+  static const String unlockRequests = '/unlock-requests';
+  static const String unlockRequestsIncoming = '/unlock-requests/incoming';
+  static const String unlockRequestsMine = '/unlock-requests/mine';
+  static String unlockRequestDetail(String id) => '/unlock-requests/$id';
+  static String unlockRequestDecision(String id) => '/unlock-requests/$id/decision';
+  static String unlockRequestCancel(String id) => '/unlock-requests/$id/cancel';
+  static String unlockRequestConsume(String id) => '/unlock-requests/$id/consume';
+
+  static const String devicesRegister = '/devices/register';
 }
