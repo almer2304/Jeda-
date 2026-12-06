@@ -7,6 +7,7 @@ import 'package:jeda/core/models/trusted_models.dart';
 import 'package:jeda/core/policy/friction_ladder.dart';
 import 'package:jeda/core/policy/rule_policy.dart';
 import 'package:jeda/core/policy/trusted_mode_resolver.dart';
+import 'package:jeda/core/widgets/spotlight_coach_mark.dart';
 import 'package:jeda/features/trusted/incoming_requests_screen.dart';
 import 'package:jeda/features/trusted/trusted_person_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -273,6 +274,58 @@ void main() {
       expect(find.text('Pemilik A'), findsOneWidget);
       expect(find.text('Setuju'), findsOneWidget);
       expect(find.text('Tolak'), findsOneWidget);
+    });
+
+    testWidgets('SpotlightCoachMark renders, animates without layout errors, and responds to tap', (tester) async {
+      final targetKey = GlobalKey();
+      bool tapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(
+              title: Row(
+                children: [
+                  const Text('Jeda'),
+                  IconButton(
+                    key: targetKey,
+                    icon: const Icon(Icons.verified_user_rounded),
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+            ),
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    SpotlightCoachMark.show(
+                      context: ctx,
+                      targetKey: targetKey,
+                      title: 'Mode Komitmen Aktif',
+                      subtitle: 'Ketuk ikon untuk detail.',
+                      onTargetTap: () => tapped = true,
+                    );
+                  },
+                  child: const Text('Show'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Show'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Mode Komitmen Aktif'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Lihat'));
+      await tester.pump();
+      expect(tapped, isTrue);
+      expect(find.text('Mode Komitmen Aktif'), findsNothing);
     });
   });
 }

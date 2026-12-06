@@ -154,34 +154,37 @@ class _SpotlightOverlayWidgetState extends State<_SpotlightOverlayWidget>
           ),
 
           // Animated upward arrow pointing directly to the highlighted icon
-          AnimatedBuilder(
-            animation: _bounceOffset,
-            builder: (context, child) {
-              return Positioned(
-                left: (centerX - 18).clamp(8.0, screenWidth - 44.0),
-                top: highlightRect.bottom + 4 + _bounceOffset.value,
-                child: child!,
-              );
-            },
-            child: IgnorePointer(
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: JedaColors.primary,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.arrow_upward_rounded,
-                  color: Colors.white,
-                  size: 22,
+          Positioned(
+            left: (centerX - 18).clamp(8.0, screenWidth - 44.0),
+            top: highlightRect.bottom + 4,
+            child: AnimatedBuilder(
+              animation: _bounceOffset,
+              builder: (context, child) {
+                return Transform.translate(
+                  offset: Offset(0, _bounceOffset.value),
+                  child: child,
+                );
+              },
+              child: IgnorePointer(
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: JedaColors.primary,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.arrow_upward_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
                 ),
               ),
             ),
