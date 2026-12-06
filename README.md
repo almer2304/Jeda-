@@ -1,48 +1,62 @@
 # Jeda (MindfulLock) 🌿
 > **Teman sadar, bukan penjara digital.**  
-> Aplikasi digital wellbeing & fokus berbasis Android yang dirancang dengan pendekatan mindful, non-punitif, dan tangguh secara offline.
+> Aplikasi *digital wellbeing* & fokus berbasis Android yang dirancang dengan pendekatan *mindful friction*, akuntabilitas sosial, privasi offline-first, dan anti-manipulasi jam.
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://android.com)
-[![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20Riverpod-6C5CE7)](#arsitektur--state-management)
+[![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20Riverpod-6C5CE7)](#arsitektur--teknologi)
 [![License](https://img.shields.io/badge/License-Proprietary-red)](#lisensi)
 
 ---
 
 ## 📖 Tentang Jeda
 
-Sebagian besar aplikasi *app blocker* konvensional bertindak seperti sipir penjara: dingin, kaku, dan mudah diabaikan begitu rasa jenuh muncul. **Jeda** hadir dengan filosofi berbeda:
+Sebagian besar aplikasi *app blocker* bertindak seperti sipir penjara: dingin, mudah diakali lewat ubah jam, atau terlalu agresif meminta izin sensitif. **Jeda** mengambil pendekatan berbeda:
 
-1. **Mindful Friction**: Memberikan ruang jeda sadar (napas, refleksi singkat) sebelum Anda membuka aplikasi adiktif, bukan sekadar memblokir secara agresif.
-2. **Offline-First by Design**: Seluruh fungsi krusial (penguncian, batas waktu layar, jadwal, dan edukasi) berjalan 100% lokal di perangkat tanpa memerlukan koneksi internet.
-3. **Komunitas Positif**: Papan peringkat ramah, tantangan fokus bersama teman, dan lencana pencapaian untuk merayakan kebiasaan digital yang sehat.
-4. **Kunci Ketat (Friksi & Akuntabilitas)**: Menahan akses Pengaturan sistem selama sesi Detox Penuh aktif dan memberi peringatan lokal jika izin inti dicabut, tanpa menggunakan izin Administrator Perangkat.
+1. **Mindful Friction (Bukan Hukuman):** Ruang jeda sadar (napas 10/30/60 detik & niat tertulis) sebelum membuka aplikasi yang dibatasi.
+2. **Offline-First & Privasi Default:** Ketiga mode penguncian, kuota harian, riwayat niat (`unlock_attempts`), dan perhitungan streak (`daily_log`) berjalan **100% lokal** di perangkat. Tidak ada daftar aplikasi atau riwayat pemakaian yang dikirim ke server secara default.
+3. **Aturan Asimetris & `ClockGuard`:** Memperketat kunci langsung berlaku; melonggarkan atau menghapus melewati gerbang kebijakan tunggal (`RulePolicy`) dengan waktu monotonik (`ClockGuard`) yang kebal ubah jam lokal.
+4. **Akuntabilitas Sosial (Orang Terpercaya / Mode Komitmen):** Opsi menunjuk satu orang yang dipercaya (orang tua, wali, kakak, sahabat, atau guru BK) untuk menyetujui permintaan izin buka sementara maupun pelonggaran aturan.
+5. **Kunci Ketat Tanpa Device Admin:** Tidak memakai `BIND_DEVICE_ADMIN` maupun VPN DNS pihak ketiga; proteksi bergantung pada `StrictModeGuard`, `TamperingGuard`, dan *Panel Ketahanan* berbasis API resmi Android.
 
 ---
 
 ## ✨ Fitur Utama
 
-### 1. 🛡️ Penguncian & Detoks Aplikasi
-* **Penguncian Terjadwal**: Jadwalkan penguncian otomatis (misal: Hari Kerja, Akhir Pekan, atau Jam Tidur).
-* **Batas Kuota Harian**: Tentukan batas durasi harian per aplikasi (misal: Instagram maks. 30 menit/hari).
-* **Mode Fokus Instan**: Kunci aplikasi pengalih perhatian seketika saat Anda butuh waktu untuk berkarya.
-* **Emergency Ticket**: Fitur tiket darurat terbatas saat Anda benar-benar membutuhkan akses mendesak.
+### 1. 🛡️ Tiga Mode Penguncian & Aturan Asimetris (T13)
+* **Detoks Penuh:** Mengunci aplikasi untuk durasi tertentu dengan dukungan **Kunci Ketat**.
+* **Jadwal Jam Multi-Interval:** Mengatur beberapa blok waktu per hari termasuk lintas tengah malam (mis. `22:00–02:00`).
+* **Kuota Waktu Harian:** Membatasi total durasi pemakaian harian per grup aplikasi (dihitung monotonik via `SystemClock.elapsedRealtime()` saat layar menyala).
+* **Aturan Asimetris (`RulePolicy` & `RuleChangeGate`):**
+  * Memperketat aturan langsung berlaku.
+  * Di **Mode Mandiri**, melonggarkan/menghapus memerlukan alasan tertulis (≥15 karakter, ≥3 kata), masa tunggu **24 jam** (pelonggaran kecil ≤50%) atau **72 jam** (pelonggaran besar >50% / hapus), konfirmasi eksplisit dalam 24 jam (*fail-closed*), dan *cooldown* 4 hari (masa tenggang 5 menit setelah baru dibuat).
+  * **`ClockGuard`:** Menggunakan jam monotonik + `BOOT_COUNT` + sinkronisasi header HTTP `Date` untuk mencegah kecurangan ubah tanggal/jam perangkat.
 
-### 2. ⚡ Offline-First Architecture
-* Database lokal berbasis **Hive** yang sangat cepat dan hemat memori.
-* Aturan penguncian langsung dikirim ke layer Android Native (Accessibility Service & Overlay), sehingga proteksi aktif instan bahkan saat mode pesawat (*airplane mode*).
-* UI Beranda, daftar aplikasi, dan artikel edukasi tetap dapat dibuka normal kapan saja tanpa internet.
+### 2. 🌿 Tangga Izin Sementara & `UnlockRequestActivity` Terisolasi (T14)
+* **Mode Mandiri:** Maksimal **3 izin sementara/hari × 10 menit** (tanpa perpanjangan) di seluruh aplikasi, berlaku untuk Jadwal, Kuota Harian, dan Detoks Penuh (non-tantangan). Jeda napas bertingkat **10 / 30 / 60 detik** (3 detik di Mode Demo), jarak minimum 10 menit, dan niat tertulis lokal di SQLite (`unlock_attempts`).
+* **Isolasi Layar (`UnlockRequestActivity`):** Layar permintaan izin berjalan di `FlutterActivity` terpisah (`excludeFromRecents`), tombol *Back* selalu kembali ke Beranda HP (tidak ada jalur pintas ke Dashboard/Edit). Saat izin 10 menit habis, overlay mengingatkan: *"Kamu bilang: [niat]. Waktunya selesai."*
+* **Pengecualian Darurat:** Aplikasi Telepon/Dialer dan Jeda dikecualikan otomatis dari daftar penguncian.
+* **Riwayat Izin di Detail Aturan:** Detail penguncian & kuota menampilkan pemakaian izin hari ini (`X / 3`) beserta riwayat niat dan jamnya.
 
-### 3. 👥 Gamifikasi & Komunitas (Cloud Sync)
-* **Peringkat Global & Teman**: Bandingkan konsistensi fokus (*streak*) dan poin mindful Anda.
-* **Tantangan 1v1 & Publik**: Buat atau ikuti tantangan detoks digital bersama teman.
-* **Lencana Kebiasaan**: Kumpulkan *badges* unik saat Anda mencapai milestone waktu bebas layar.
-* **Validasi Offline Terpadu**: Memberikan notifikasi informatif yang ramah jika jaringan terputus pada tab komunitas.
+### 3. 🔥 Streak Lokal Berbasis Hari Bersih (Streak Tahap 2)
+* Sumber kebenaran tunggal berada di SQLite lokal (`daily_log`) berdasarkan tanggal lokal `ClockGuard` (bukan UTC server).
+* **Hari bersih** = memiliki ≥1 aturan aktif **dan** memakai `≤ 2` izin di hari tersebut; izin ke-3 memutus streak hari itu.
+* **Idempoten & Tahan Offline:** Hari-hari saat pengguna patuh tanpa membuka UI aplikasi tetap dihitung otomatis (*backfill*), lalu snapshot disinkronkan ke backend (`POST /api/users/me/sync-streak`) saat online untuk leaderboard & lencana.
 
-### 4. 📚 Modul Edukasi & Mindfulness
-* Artikel komprehensif seputar psikologi atensi, neurosains dopamin, dan manajemen stres digital.
-* Latihan pernapasan interaktif (*Box Breathing*) di dalam aplikasi.
+### 4. 🤝 Orang Terpercaya & Mode Komitmen (T15)
+* **Pairing Saling Follow:** Pemilik dapat mengundang 1 pengguna Jeda yang sudah saling follow sebagai **Orang Terpercaya** (undangan berlaku 7 hari; penghentian hubungan memerlukan masa tunggu **72 jam** dan dapat dibatalkan oleh pemohon).
+* **Mode Komitmen Aktif:**
+  * **Masa tenggang edit/hapus = 0 menit.** Semua pelonggaran/hapus (`loosen_rule`) langsung meminta persetujuan orang terpercaya (menggantikan masa tunggu 24/72 jam Mandiri).
+  * **Semua permintaan izin sementara (`temp_pass` 10 menit)** sejak percobaan ke-1 (termasuk Detoks Penuh non-tantangan) langsung meminta persetujuan orang terpercaya (maks 5 permintaan/hari).
+  * **Fail-Closed:** Jika offline, ditolak, kedaluwarsa (15 menit), atau gagal *consume*, kunci tetap berlaku; cache Mode Komitmen tidak turun ke Mandiri sampai server memastikan.
+* **Privasi & Notifikasi Netral:** Orang terpercaya hanya melihat nama pemohon, nama aplikasi (`app_label`), durasi/ringkasan perubahan, dan alasan — **tidak** melihat riwayat pemakaian, daftar aplikasi terkunci, maupun jadwal lengkap. Push FCM & notifikasi memakai teks netral (fallback polling 3 detik + notifikasi dalam aplikasi).
+* **Ikon Status Ringkas di AppBar:** Ikon Mode (Mandiri/Komitmen) & ikon Status Permintaan aktif tampil di kanan judul **Jeda** lengkap dengan *spotlight* panah sekali tampil dan lembar penjelasan singkat saat diketuk.
+* **Batasan Jujur:** Fitur Orang Terpercaya bertujuan menambah **friksi dan akuntabilitas sosial, bukan keamanan mutlak**. Jeda tidak memverifikasi identitas fisik akun orang terpercaya.
+
+### 5. 👥 Komunitas, Edukasi, & Ketahanan Latar Belakang
+* Papan peringkat, tantangan 1v1/global (kunci tantangan tidak dapat dilonggarkan atau diberi izin buka sementara), lencana kebiasaan, artikel edukasi, dan latihan napas (*Box Breathing*).
+* **Panel Ketahanan (Pengaturan):** Deteksi status optimasi baterai, sakelar opsional **Mode Presisi** (*Accessibility* tanpa membaca isi layar), panduan resmi per merek HP, serta deteksi *downtime* (`ResilienceTracker`).
 
 ---
 
@@ -50,115 +64,80 @@ Sebagian besar aplikasi *app blocker* konvensional bertindak seperti sipir penja
 
 ```
 D:/Jeda/
-├── android/                         # Layer Native Android (Kotlin/Java)
-│   ├── app/src/main/kotlin/         # AppMonitorService, UsageStatsDetector, OverlayManager, StrictModeGuard
-│   └── app/build.gradle             # Konfigurasi SDK & Build
+├── android/app/src/main/kotlin/com/mindfullock/app/
+│   ├── AppMonitorService.kt          # Foreground service, quota tracking, watchdog
+│   ├── BlockRulesManager.kt          # Evaluasi aturan, kuota, & TemporaryPass
+│   ├── ClockGuard.kt                 # Waktu monotonik anti-curang jam + HTTP Date sync
+│   ├── OverlayManager.kt             # Overlay blokir terpadu & pengingat niat habis
+│   ├── ResilienceTracker.kt          # Pelacakan uptime/downtime service (5 mnt)
+│   ├── StrictModeGuard.kt            # Kunci Ketat selama Detox Penuh aktif
+│   ├── TemporaryPassManager.kt       # Izin sementara 10 menit berbasis ClockGuard
+│   └── UnlockRequestActivity.kt      # Activity terisolasi untuk permintaan izin
 ├── lib/
-│   ├── core/                        # Core Layer (Shared Across Features)
-│   │   ├── models/                  # Hive Entities (LockEntry, QuotaEntry, BlockedDomain)
-│   │   ├── providers/               # Global Riverpod State (Auth, Sync, Settings)
-│   │   ├── services/                # Native Bridge, StorageService (Hive), ApiService (Dio)
-│   │   ├── theme/                   # Jeda Design Tokens (Colors, Typography, Spacing, Radii)
-│   │   └── widgets/                 # Atomic Reusable Widgets (Button, Card, Badge, BottomSheet)
-│   ├── features/                    # Feature-Driven Modules
-│   │   ├── dashboard/               # Beranda utama, Ringkasan Waktu, Statistik
-│   │   ├── lock_manager/            # Tambah Kunci, Tambah Kuota, Pemilihan Aplikasi
-│   │   ├── gamification/            # Peringkat, Teman, Tantangan, Lencana
-│   │   ├── education/               # Artikel Edukasi & Latihan Napas
-│   │   ├── settings/                # Preferensi, Profil, Izin, & Mode Demo
-│   │   └── onboarding/              # Feature Walkthrough & Panduan Izin
-│   └── main.dart                    # Entry Point & Global Fallback Handling
-└── pubspec.yaml                     # Dependencies & Asset Registry
+│   ├── core/
+│   │   ├── models/                   # LockEntry, QuotaEntry, PendingChange, TrustedModels
+│   │   ├── policy/                   # PolicyConstants, RulePolicy, RuleChangeGate,
+│   │   │                             # FrictionLadder, IntentValidator, StreakEngine, TrustedModeResolver
+│   │   ├── services/                 # StorageService (Hive), UnlockAttemptsDb (SQLite v2),
+│   │   │                             # StreakService, ApiService (Dio), FcmService, NativeBridgeService
+│   │   └── widgets/                  # Design system + SpotlightCoachMark
+│   └── features/
+│       ├── dashboard/                # Beranda, detail modal + riwayat izin, AppBar status icons
+│       ├── lock_manager/             # AddLock, AddQuota, UnlockRequestScreen
+│       ├── trusted/                  # TrustedPersonScreen, IncomingRequestsScreen, RequestStatusScreen
+│       ├── gamification/             # Leaderboard, tantangan, lencana
+│       ├── education/                # Artikel & latihan napas
+│       ├── settings/                 # Pengaturan, Panel Ketahanan, Mode Demo
+│       └── onboarding/               # Walkthrough & Wizard Izin Bertingkat
+├── test/                             # 71 Dart unit & widget tests
+└── docs/                             # FIELD_TEST.md, QUERIES.md, MANUAL_TEST_S0/T13/T14/T15.md
 ```
 
 ### Dependencies Utama
 
 | Kategori | Paket | Fungsi |
 |---|---|---|
-| **State Management** | `flutter_riverpod: ^2.5.1` | Manajemen state reaktif & dependency injection |
-| **Penyimpanan Lokal** | `hive_flutter: ^1.1.0` | Database NoSQL lokal berkecepatan tinggi |
-| **Jaringan & API** | `dio: ^5.7.0` | HTTP Client dengan interceptor token JWT |
-| **Keamanan** | `flutter_secure_storage: ^9.2.2` | Penyimpanan aman access/refresh token |
-| **Autentikasi** | `google_sign_in: ^6.2.2` | OAuth Google Native |
-| **Format & Waktu** | `intl: ^0.19.0` | Lokalisasi tanggal, jam, dan kalender |
+| **State Management** | `flutter_riverpod` | Manajemen state reaktif & dependency injection |
+| **Penyimpanan Lokal** | `hive_flutter`, `sqflite`, `shared_preferences` | Aturan kunci (Hive), log izin & streak `daily_log` (SQLite v2), & state ringan |
+| **Jaringan & Keamanan** | `dio`, `flutter_secure_storage`, `google_sign_in` | HTTP client + HTTP `Date` sync, penyimpanan token JWT, OAuth Google |
+| **Notifikasi Push** | `firebase_messaging`, `firebase_core` | Push netral FCM untuk membangunkan HP Orang Terpercaya (dengan fallback polling) |
+| **Utilitas** | `intl`, `uuid`, `path` | Format tanggal/waktu, ID unik & `idempotency_key`, path SQLite |
 
 ---
 
-## 🚀 Cara Instal dan Setup (Untuk Juri & Pengguna)
+## 🚀 Cara Instal, Uji, & Mode Demo
 
-### 1. Instalasi Cepat via APK (GitHub Releases)
-1. Unduh file APK rilis universal (`jeda.apk`, **53.4 MB** — mendukung `arm64-v8a`, `armeabi-v7a`, & `x86_64`):
-   * **Tautan Unduh (GitHub Releases):** `https://github.com/almer2304/Jeda-/releases/latest/download/jeda.apk`
-   * **Build Source Commit:** `891d685`
-   * **SHA-256 (`jeda.apk`):** `8a87a3e4d9be3bac6836d534734d93c176d171f67d6eee2a2c73e796cd2381f3`
-2. Pasang APK di perangkat Android 8.0+ (API 26+). *(Catatan migrasi: penguji yang memakai build lama dengan izin Administrator Perangkat aktif harus menonaktifkannya lewat Pengaturan Android terlebih dahulu sebelum memperbarui.)*
-3. Buka **Jeda** dan ikuti **Wizard Izin Bertingkat**:
-   * **Level 1 (Wajib, < 1 menit):** Aktifkan 3 izin inti (**Akses Penggunaan**, **Tampil di Atas Aplikasi Lain**, dan **Notifikasi**). Status tiap izin otomatis diperbarui begitu Anda kembali dari layar Pengaturan.
-   * **Level 2 (Opsional):** Pengecualian Baterai & panduan Autostart per vendor (Xiaomi, Oppo/Realme, Vivo, Samsung, Transsion). Boleh dilewati.
-   * **Level 3 (Opt-in per fitur):** Mode Presisi (Accessibility) **tidak** diminta di awal dan bersifat opsional sepenuhnya.
+### 1. Instalasi APK (GitHub Releases)
+1. Unduh APK rilis universal (`jeda.apk`, mendukung `arm64-v8a`, `armeabi-v7a`, `x86_64`):
+   * **Tautan:** `https://github.com/almer2304/Jeda-/releases/latest/download/jeda.apk`
+   * **Build Source Commit (rilis terakhir):** `891d685` *(SHA-256: `8a87a3e4d9be3bac6836d534734d93c176d171f67d6eee2a2c73e796cd2381f3`)*
+2. Pasang di Android 8.0+ (API 26+). *(Catatan migrasi: jika sebelumnya memasang build lama dengan izin Administrator Perangkat aktif, nonaktifkan dulu di Pengaturan Android sebelum memperbarui.)*
+3. Ikuti **Wizard Izin Bertingkat**:
+   * **Level 1 (Wajib):** Akses Penggunaan, Tampil di Atas Aplikasi Lain, dan Notifikasi.
+   * **Level 2 (Opsional):** Pengecualian Baterai & panduan Autostart per vendor.
+   * **Level 3 (Opt-in):** Mode Presisi (*Accessibility*, tidak membaca isi layar).
 
-### 2. Mode Demo (Khusus Juri / Evaluasi)
-Agar perangkat juri tidak pernah "terkunci" tanpa jalan keluar saat menguji aplikasi (tanpa tombol rahasia yang bisa membypass kunci nyata):
-1. Buka tab **Pengaturan** > bagian **Mode Demo (Evaluasi)** > aktifkan sakelar **Mode Demo**.
-2. **Aturan Keamanan Mode Demo:**
-   * Hanya dapat dinyalakan saat **tidak ada kunci nyata yang aktif**.
-   * Menampilkan banner permanen **`MODE DEMO`** di bagian atas aplikasi selama aktif.
-   * Kunci yang dibuat saat Mode Demo ditandai terpisah: durasi kunci langsung **2 menit**, tanpa Kunci Ketat, dan **selalu dapat dibatalkan kapan saja**.
-   * Mematikan Mode Demo **tidak mempengaruhi kunci non-demo**.
+### 2. Mode Demo (Khusus Evaluasi)
+* Aktifkan di **Pengaturan > Mode Demo** (hanya dapat dinyalakan saat tidak ada kunci nyata yang aktif).
+* Menampilkan banner permanen **`MODE DEMO`**, memperpendek jeda napas menjadi **3 detik** dan masa tunggu pelonggaran menjadi **1–2 menit**, serta selalu mengizinkan penghapusan kunci demo tanpa mempengaruhi kunci nyata maupun Mode Komitmen.
 
 ---
 
-## 🔒 Transparansi Izin & Dokumentasi Audit
+## 🛠️ Pengembangan & Pengujian Lokal
 
-* Lihat [**`PERMISSIONS.md`**](./PERMISSIONS.md) untuk tabel lengkap setiap izin, level prioritas, perilaku jika ditolak, dan jaminan privasi offline.
-* Lihat [**`AUDIT.md`**](./AUDIT.md) untuk laporan audit teknis kode, jaringan, dan arsitektur detektor.
+```powershell
+cd D:\Jeda
+flutter pub get
+flutter analyze
+flutter test
+cd android; .\gradlew.bat :app:testDebugUnitTest --no-daemon
+```
 
----
-
-## 🛠️ Memulai Pengembangan Lokal
-
-### Prasyarat
-1. **Flutter SDK** versi `>=3.2.0 <4.0.0`
-2. **Android SDK** (API Level 21+) dengan **Android Studio** atau CLI Tools
-3. **JDK 17** terkonfigurasi pada `JAVA_HOME`
-
-### Langkah Instalasi
-
-1. **Clone & Masuk ke Direktori**:
-   ```bash
-   cd D:/Jeda
-   ```
-
-2. **Unduh Dependensi**:
-   ```bash
-   flutter pub get
-   ```
-
-3. **Jalankan Code Generation (Hive & Model Adapters)**:
-   ```bash
-   dart run build_runner build --delete-conflicting-outputs
-   ```
-
-4. **Jalankan Aplikasi (Mode Debug)**:
-   ```bash
-   flutter run
-   ```
-
-5. **Build APK Rilis (Produksi)**:
-   ```bash
-   flutter build apk --release
-   ```
-   *Output APK akan berada di:* `build/app/outputs/flutter-apk/app-release.apk`
-
----
-
-## 🔒 Izin Sistem Android (Native Permissions)
-
-Aplikasi Jeda memerlukan beberapa izin khusus Android untuk menjalankan proteksi tingkat tinggi:
-* `BIND_ACCESSIBILITY_SERVICE`: Mendeteksi peluncuran aplikasi target secara real-time.
-* `PACKAGE_USAGE_STATS`: Membaca agregat durasi layar per aplikasi.
-* `SYSTEM_ALERT_WINDOW`: Menampilkan layar pengingat/jeda di atas aplikasi target.
-* `POST_NOTIFICATIONS`: Mengirim pengingat kuota dan tantangan teman.
+Panduan uji perangkat fisik tersedia di:
+* [PERMISSIONS.md](./PERMISSIONS.md) — transparansi izin termasuk hasil audit *merged manifest* FCM
+* [AUDIT.md](./AUDIT.md) — ringkasan audit keamanan, privasi, dan keterbatasan yang diketahui
+* [STREAK_AUDIT.md](./STREAK_AUDIT.md) — audit sistem streak sebelum redesain
+* [docs/MANUAL_TEST_T13.md](./docs/MANUAL_TEST_T13.md), [docs/MANUAL_TEST_T14.md](./docs/MANUAL_TEST_T14.md), [docs/MANUAL_TEST_T15.md](./docs/MANUAL_TEST_T15.md), & [docs/FIELD_TEST.md](./docs/FIELD_TEST.md)
 
 ---
 
