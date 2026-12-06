@@ -87,7 +87,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             child: IndexedStack(
               index: _currentIndex,
               children: [
-                const DashboardBody(),
+                DashboardBody(isTabVisible: _currentIndex == 0),
                 _loadedTabs.contains(1) ? const GamificationScreen() : const SizedBox.shrink(),
                 _loadedTabs.contains(2) ? const EducationScreen() : const SizedBox.shrink(),
                 _loadedTabs.contains(3) ? const SettingsScreen() : const SizedBox.shrink(),
@@ -99,6 +99,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) {
+          if (index != 0) {
+            SpotlightCoachMark.dismiss();
+          }
           setState(() {
             _currentIndex = index;
             _loadedTabs.add(index);
@@ -132,7 +135,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 }
 
 class DashboardBody extends ConsumerStatefulWidget {
-  const DashboardBody({super.key});
+  final bool isTabVisible;
+  const DashboardBody({super.key, this.isTabVisible = true});
 
   @override
   ConsumerState<DashboardBody> createState() => _DashboardBodyState();
@@ -152,6 +156,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   PendingChange? _activePendingChange;
   final GlobalKey _modeIconKey = GlobalKey();
   final GlobalKey _requestStatusIconKey = GlobalKey();
+  final Set<String> _shownCoachMarksSession = {};
   String? _downtimeBannerMessage;
   DateTime? _trustedAnchorUtc;
   final Stopwatch _trustedElapsed = Stopwatch();
@@ -231,6 +236,10 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     _quotas = storage.getAllQuotasSync();
     _hoursSaved = storage.getTotalHoursSavedSync();
     _streakDays = storage.getStreakDaysSync();
+    _isCommitmentMode = storage.isCommitmentMode();
+    _activePendingChange = storage.getActivePendingChange();
+    // Trigger coach-mark immediately from cached state (zero network delay)
+    _maybeShowStatusCoachMark(storage);
   }
 
   Future<void> _initData() async {
@@ -486,36 +495,39 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   void _maybeShowStatusCoachMark(StorageService storage) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !widget.isTabVisible) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+
       final hasRequestIcon = _latestActiveRequest != null ||
           _activePendingChange?.status == PendingChangeStatus.awaitingApproval;
 
-      if (hasRequestIcon && !storage.hasSeenCoachMark('request_status_v1')) {
+      if (hasRequestIcon &&
+          !_shownCoachMarksSession.contains('request_status_v1') &&
+          !storage.hasSeenCoachMark('request_status_v1')) {
+        _shownCoachMarksSession.add('request_status_v1');
+        storage.markCoachMarkSeen('request_status_v1');
         SpotlightCoachMark.show(
           context: context,
           targetKey: _requestStatusIconKey,
           title: 'Status Permintaan Aktif',
           subtitle: 'Ketuk ikon ini kapan saja untuk memantau atau membuka kembali status persetujuanmu.',
-          onTargetTap: () {
-            storage.markCoachMarkSeen('request_status_v1');
-            _showActiveRequestInfoSheet();
-          },
-          onDismissed: () => storage.markCoachMarkSeen('request_status_v1'),
+          onTargetTap: _showActiveRequestInfoSheet,
         );
         return;
       }
 
-      if (_isCommitmentMode && !storage.hasSeenCoachMark('mode_komitmen_v1')) {
+      if (_isCommitmentMode &&
+          !_shownCoachMarksSession.contains('mode_komitmen_v1') &&
+          !storage.hasSeenCoachMark('mode_komitmen_v1')) {
+        _shownCoachMarksSession.add('mode_komitmen_v1');
+        storage.markCoachMarkSeen('mode_komitmen_v1');
         SpotlightCoachMark.show(
           context: context,
           targetKey: _modeIconKey,
           title: 'Mode Komitmen Aktif',
           subtitle: 'Ketuk ikon ini untuk melihat status mode saat ini dan menu Orang Terpercaya.',
-          onTargetTap: () {
-            storage.markCoachMarkSeen('mode_komitmen_v1');
-            _showModeInfoSheet();
-          },
-          onDismissed: () => storage.markCoachMarkSeen('mode_komitmen_v1'),
+          onTargetTap: _showModeInfoSheet,
         );
       }
     });

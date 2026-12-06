@@ -26,11 +26,16 @@ class SpotlightCoachMark {
     VoidCallback? onDismissed,
   }) {
     dismiss();
+    // Never show on top of another pushed route (e.g. Settings, TrustedPerson, AddLock)
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+
     final renderBox = targetKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.hasSize) return;
+    if (renderBox == null || !renderBox.hasSize || !renderBox.attached) return;
 
     final offset = renderBox.localToGlobal(Offset.zero);
     final size = renderBox.size;
+    if (size.width <= 0 || size.height <= 0) return;
     final targetRect = Rect.fromLTWH(offset.dx, offset.dy, size.width, size.height);
 
     final overlay = Overlay.of(context, rootOverlay: true);
@@ -121,23 +126,28 @@ class _SpotlightOverlayWidgetState extends State<_SpotlightOverlayWidget>
             ),
           ),
 
-          // Highlight ring + interactive tap area right on top of the target icon
+          // Highlight ring + generous interactive hit area right on top of the target icon
           Positioned.fromRect(
-            rect: highlightRect,
+            rect: highlightRect.inflate(10),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTargetTap,
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: JedaColors.primary.withValues(alpha: 0.45),
-                      blurRadius: 14,
-                      spreadRadius: 2,
-                    ),
-                  ],
+              child: Center(
+                child: Container(
+                  width: highlightRect.width,
+                  height: highlightRect.height,
+                  decoration: BoxDecoration(
+                    color: const Color(0x01FFFFFF), // Ensures Android registers touches inside the circle
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: JedaColors.primary.withValues(alpha: 0.45),
+                        blurRadius: 14,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
