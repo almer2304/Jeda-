@@ -191,6 +191,12 @@ class RuleChangeGate {
           await storage.savePendingChange(pending);
 
           if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Permintaan sudah dikirim, menunggu respons dari orang yang kamu percaya.'),
+                backgroundColor: JedaColors.primaryDark,
+              ),
+            );
             await Navigator.push(
               context,
               MaterialPageRoute(

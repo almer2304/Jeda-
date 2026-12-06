@@ -376,6 +376,18 @@ class StorageService {
     await setCommitmentMode(false);
   }
 
+  bool hasSeenCoachMark(String key) {
+    try {
+      return (_statsBox.get('coach_mark_$key', defaultValue: false) as bool?) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> markCoachMarkSeen(String key) async {
+    await _statsBox.put('coach_mark_$key', true);
+  }
+
   /// Persists an idempotency key BEFORE calling `POST /unlock-requests/:id/consume`
   /// so crash/network retries reuse the exact same key (T15c §6.4).
   Future<String> getOrCreateConsumeKey(String requestId) async {

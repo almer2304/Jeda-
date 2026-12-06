@@ -225,6 +225,12 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
         );
         if (!mounted) return;
         setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Permintaan sudah dikirim, menunggu respons dari orang yang kamu percaya.'),
+            backgroundColor: JedaColors.primaryDark,
+          ),
+        );
         await Navigator.push(
           context,
           MaterialPageRoute(

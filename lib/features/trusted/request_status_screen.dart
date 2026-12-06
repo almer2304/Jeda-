@@ -298,19 +298,29 @@ class _RequestStatusScreenState extends ConsumerState<RequestStatusScreen> {
   Widget _buildStatusExplanation(String status, int remMin, int remSec) {
     switch (status) {
       case 'pending':
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Permintaan sudah dikirim, menunggu respons dari orang yang kamu percaya (sisa waktu ~${remMin}m ${remSec}d).',
+                    style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Menunggu jawaban orang terpercaya (sisa waktu ~${remMin}m ${remSec}d). Kunci tetap berlaku selama menunggu.',
-                style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary),
-              ),
+            const SizedBox(height: 8),
+            Text(
+              'Kamu boleh menutup layar ini — pantau status permintaan kapan saja lewat ikon status di Beranda.',
+              style: JedaTypography.caption.copyWith(color: JedaColors.textTertiary),
             ),
           ],
         );
