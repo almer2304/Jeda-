@@ -61,6 +61,11 @@ bool simulateNativeIsAppBlocked({
       }
     } else {
       // Detox / Instant Lock
+      final isChallenge = rule['isChallenge'] == true;
+      if (hasActiveTempPass && !isChallenge) {
+        // Unified T14/T15 temporary pass temporarily unblocks non-challenge Detox for 10 min
+        continue;
+      }
       final endMillis = (rule['endTimeMillis'] as num?)?.toInt() ?? 0;
       if (endMillis == 0 || currentMillis < endMillis) {
         return true;
@@ -368,7 +373,7 @@ void main() {
         isTrue,
       );
 
-      // Jika ada Detox Penuh aktif -> tetap diblokir meski ada pass
+      // Jika ada Detox Penuh (non-tantangan) aktif -> terbuka sementara selama 10 menit pass aktif
       final withDetox = <Map<String, dynamic>>[
         ...scheduleAndQuotaRules,
         {
@@ -380,6 +385,25 @@ void main() {
       expect(
         simulateNativeIsAppBlocked(
           rules: withDetox,
+          packageName: pkg,
+          currentTime: now,
+          temporaryPassUntilMillis: passExpiry,
+        ),
+        isFalse,
+      );
+
+      // Namun kunci tantangan TIDAK PERNAH ditembus oleh temporary pass
+      final withChallenge = <Map<String, dynamic>>[
+        {
+          'packageName': pkg,
+          'isScheduled': false,
+          'isChallenge': true,
+          'endTimeMillis': now.add(const Duration(hours: 2)).millisecondsSinceEpoch,
+        },
+      ];
+      expect(
+        simulateNativeIsAppBlocked(
+          rules: withChallenge,
           packageName: pkg,
           currentTime: now,
           temporaryPassUntilMillis: passExpiry,

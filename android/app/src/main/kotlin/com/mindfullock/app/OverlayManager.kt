@@ -309,14 +309,15 @@ class OverlayManager private constructor(context: Context) {
             }
             btnContainer.addView(backButton)
 
-            // T14b + T15c unified button — disabled for Detox Penuh & challenge locks
+            // T14b + T15c unified button — enabled for Schedule, Quota, AND Detox Penuh (disabled only for challenge locks)
             val isCommitmentMode = BlockRulesManager.getSafePrefs(appContext)
                 ?.getBoolean("is_commitment_mode", false) ?: false
-            if (!isDetox && !isChallenge) {
-                if (remainingPasses > 0 || (isCommitmentMode && !isDemo)) {
-                    if (remainingPasses == 0 && isCommitmentMode && !isDemo) {
+            if (!isChallenge) {
+                val requiresTrustedApproval = isCommitmentMode && !isDemo
+                if (requiresTrustedApproval || remainingPasses > 0) {
+                    if (requiresTrustedApproval) {
                         val approvalHint = TextView(appContext).apply {
-                            text = "Butuh persetujuan orang terpercaya"
+                            text = "Mode Komitmen • Butuh persetujuan orang terpercaya"
                             textSize = 12.5f
                             setTextColor(Color.parseColor("#8C4A1F"))
                             paint.isFakeBoldText = true
@@ -326,7 +327,7 @@ class OverlayManager private constructor(context: Context) {
                         btnContainer.addView(approvalHint)
                     }
                     val requestPassButton = Button(appContext).apply {
-                        text = if (remainingPasses == 0 && isCommitmentMode && !isDemo)
+                        text = if (requiresTrustedApproval)
                             "Minta persetujuan orang terpercaya"
                         else
                             "Minta izin buka"
@@ -350,7 +351,7 @@ class OverlayManager private constructor(context: Context) {
                                 putExtra(UnlockRequestActivity.EXTRA_LOCK_ID, lockId)
                                 putExtra(
                                     UnlockRequestActivity.EXTRA_RESTRICTION_KIND,
-                                    if (isQuota) "quota" else "schedule"
+                                    if (isQuota) "quota" else if (isDetox) "detox" else "schedule"
                                 )
                                 putExtra(UnlockRequestActivity.EXTRA_IS_DEMO, isDemo)
                                 putExtra(UnlockRequestActivity.EXTRA_IS_CHALLENGE, isChallenge)

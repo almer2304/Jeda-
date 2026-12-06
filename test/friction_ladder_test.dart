@@ -42,7 +42,7 @@ void main() {
       expect(step3.message, contains('memutus streak'));
     });
 
-    test('4th+ pass: blocked in Mandiri, requiresApproval in Komitmen', () {
+    test('Mode Komitmen requiresApproval from attempt #1; 4th+ pass blocked in Mandiri', () {
       final mandiri4 = FrictionLadder.ladderFor(
         attemptNoToday: 4,
         mode: EnforcementMode.mandiri,
@@ -50,13 +50,15 @@ void main() {
       expect(mandiri4.blocked, isTrue);
       expect(mandiri4.requiresApproval, isFalse);
 
-      final komitmen4 = FrictionLadder.ladderFor(
-        attemptNoToday: 4,
-        mode: EnforcementMode.komitmen,
-      );
-      expect(komitmen4.blocked, isFalse);
-      expect(komitmen4.requiresApproval, isTrue);
-      expect(komitmen4.durationMinutes, 10);
+      for (final attempt in [1, 2, 3, 4]) {
+        final komitmen = FrictionLadder.ladderFor(
+          attemptNoToday: attempt,
+          mode: EnforcementMode.komitmen,
+        );
+        expect(komitmen.blocked, isFalse);
+        expect(komitmen.requiresApproval, isTrue);
+        expect(komitmen.durationMinutes, 10);
+      }
     });
 
     test('Minimum gap between passes blocks when elapsed < 10 min (unless Mode Demo)', () {
@@ -79,14 +81,23 @@ void main() {
       expect(demoAllowed.pauseSeconds, PolicyConstants.demoBreathPauseSeconds);
     });
 
-    test('Detox penuh and challenge-linked locks are always blocked', () {
-      final detox = FrictionLadder.ladderFor(
+    test('Detox penuh allows emergency pass (Komitmen via approval, Mandiri via ladder); challenge-linked always blocked', () {
+      final detoxKomitmen = FrictionLadder.ladderFor(
         attemptNoToday: 1,
         mode: EnforcementMode.komitmen,
         restrictionKind: LockRestrictionKind.detox,
       );
-      expect(detox.blocked, isTrue);
-      expect(detox.requiresApproval, isFalse);
+      expect(detoxKomitmen.blocked, isFalse);
+      expect(detoxKomitmen.requiresApproval, isTrue);
+
+      final detoxMandiri = FrictionLadder.ladderFor(
+        attemptNoToday: 1,
+        mode: EnforcementMode.mandiri,
+        restrictionKind: LockRestrictionKind.detox,
+      );
+      expect(detoxMandiri.blocked, isFalse);
+      expect(detoxMandiri.requiresApproval, isFalse);
+      expect(detoxMandiri.pauseSeconds, 10);
 
       final challenge = FrictionLadder.ladderFor(
         attemptNoToday: 1,

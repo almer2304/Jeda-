@@ -194,22 +194,24 @@ void main() {
       expect(prefs.getString(keyName), isNull);
     });
 
-    test('Mode Komitmen integration: ladderFor 4th+ pass requiresApproval & RulePolicy requiresTrustedApproval', () {
-      final step4 = FrictionLadder.ladderFor(
-        attemptNoToday: 4,
+    test('Mode Komitmen integration: attempt #1 requiresApproval, Detox allowed via approval, & 0-min grace on loosening', () {
+      final step1 = FrictionLadder.ladderFor(
+        attemptNoToday: 1,
         mode: EnforcementMode.komitmen,
-        restrictionKind: LockRestrictionKind.schedule,
+        restrictionKind: LockRestrictionKind.detox,
         isChallengeLinked: false,
         isDemo: false,
       );
-      expect(step4.blocked, isFalse);
-      expect(step4.requiresApproval, isTrue);
+      expect(step1.blocked, isFalse);
+      expect(step1.requiresApproval, isTrue);
 
-      const oldQuota = RuleSnapshot(
+      // Even 30 seconds after creation (0-min grace in Mode Komitmen), loosening requires trusted approval
+      final oldQuota = RuleSnapshot(
         id: 'q1',
         ruleType: RuleType.quota,
-        packageNames: {'com.instagram.android'},
+        packageNames: const {'com.instagram.android'},
         dailyQuotaMinutes: 60,
+        createdAtUtc: baseUtc.subtract(const Duration(seconds: 30)),
       );
       const newQuota = RuleSnapshot(
         id: 'q1',

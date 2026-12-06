@@ -61,21 +61,7 @@ class FrictionLadder {
   }) {
     final safeAttempt = attemptNoToday < 1 ? 1 : attemptNoToday;
 
-    // Detox penuh & challenge-linked locks never allow temporary passes
-    if (restrictionKind == LockRestrictionKind.detox) {
-      return LadderStep(
-        attemptNoToday: safeAttempt,
-        ladderLevel: 0,
-        pauseSeconds: 0,
-        durationMinutes: 0,
-        requiresApproval: false,
-        blocked: true,
-        warnStreakBreak: false,
-        showPreviousIntent: false,
-        message: 'Detox penuh tidak menyediakan izin buka sementara.',
-      );
-    }
-
+    // Challenge-linked locks never allow temporary passes
     if (isChallengeLinked) {
       return LadderStep(
         attemptNoToday: safeAttempt,
@@ -90,21 +76,24 @@ class FrictionLadder {
       );
     }
 
-    // 4th+ pass today
+    // Mode Komitmen (non-demo): EVERY temporary access attempt (including Detox Penuh, from attempt #1)
+    // requires Trusted Person approval — no 3 self-granted passes.
+    if (mode == EnforcementMode.komitmen && !isDemo) {
+      return LadderStep(
+        attemptNoToday: safeAttempt,
+        ladderLevel: safeAttempt,
+        pauseSeconds: 0,
+        durationMinutes: PolicyConstants.passDurationMinutes,
+        requiresApproval: true,
+        blocked: false,
+        warnStreakBreak: safeAttempt == PolicyConstants.maxPassesPerDay,
+        showPreviousIntent: safeAttempt >= 2,
+        message: 'Mode Komitmen aktif. Semua permintaan akses sementara membutuhkan persetujuan Orang Terpercaya.',
+      );
+    }
+
+    // Mode Mandiri (or Mode Demo): 4th+ pass today is blocked
     if (safeAttempt > PolicyConstants.maxPassesPerDay) {
-      if (mode == EnforcementMode.komitmen) {
-        return LadderStep(
-          attemptNoToday: safeAttempt,
-          ladderLevel: 4,
-          pauseSeconds: 0,
-          durationMinutes: PolicyConstants.passDurationMinutes,
-          requiresApproval: true,
-          blocked: false,
-          warnStreakBreak: false,
-          showPreviousIntent: true,
-          message: 'Batas 3 izin harian tercapai. Membutuhkan persetujuan Orang Terpercaya.',
-        );
-      }
       return LadderStep(
         attemptNoToday: safeAttempt,
         ladderLevel: 4,

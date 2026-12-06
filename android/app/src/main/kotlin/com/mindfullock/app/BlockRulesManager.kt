@@ -336,16 +336,19 @@ object BlockRulesManager {
         }
 
         val trustedNow = ClockGuard.trustedNowUtc(context)
-        // T14b TemporaryPass: if an active pass exists for this package, allow access
-        // (note: quota usage still accumulates in AppMonitorService while in foreground)
-        if (TemporaryPassManager.isPassActive(context, packageName, trustedNow)) {
-            return false
-        }
+        val hasTempPass = TemporaryPassManager.isPassActive(context, packageName, trustedNow)
 
         for (rule in blockedRules) {
             if (rule.optString("packageName") == packageName) {
                 if (checkRuleBlocked(rule, trustedNow)) {
-                    return true
+                    // Challenge-linked locks are NEVER bypassed by a temporary pass
+                    if (rule.optBoolean("isChallenge", false)) {
+                        return true
+                    }
+                    // Non-challenge Schedule, Quota, and Detox Penuh honor active 10-min TemporaryPass
+                    if (!hasTempPass) {
+                        return true
+                    }
                 }
             }
         }

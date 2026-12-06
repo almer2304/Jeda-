@@ -332,9 +332,9 @@ class RulePolicy {
       );
     }
 
-    // Grace period: changes within 5 minutes of creation apply immediately (non-demo only)
-    // (null createdAt on legacy QuotaEntry means no grace period)
-    if (!oldRule.isDemo && oldRule.createdAtUtc != null) {
+    // Grace period: changes within 5 minutes of creation apply immediately in Mode Mandiri only
+    // (0-minute grace in Mode Komitmen; null createdAt on legacy QuotaEntry means no grace period)
+    if (!oldRule.isDemo && !isCommitmentMode && oldRule.createdAtUtc != null) {
       final age = nowUtc.difference(oldRule.createdAtUtc!);
       if (!age.isNegative &&
           age < const Duration(minutes: PolicyConstants.gracePeriodMinutes)) {
@@ -384,7 +384,7 @@ class RulePolicy {
       const Duration(hours: PolicyConstants.loosenConfirmWindowHours),
     );
 
-    if (isCommitmentMode) {
+    if (isCommitmentMode && !oldRule.isDemo) {
       return RuleChangeDecision(
         action: RuleChangeAction.requireTrustedApproval,
         loosenEvaluation: loosen,
