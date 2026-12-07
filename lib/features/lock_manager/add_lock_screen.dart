@@ -13,7 +13,7 @@ import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
 import '../../core/theme/jeda_typography.dart';
 import '../../core/widgets/app_icon_widget.dart';
-import '../../core/widgets/circular_24h_clock_picker.dart';
+import '../../core/widgets/schedule_time_wheel_picker.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_button.dart';
 
@@ -1262,16 +1262,16 @@ class _IntervalEditorModalState extends State<_IntervalEditorModal> {
                 ),
               ),
             ),
-            const Text('Pilih Rentang Jam Fokus (1 – 24)', style: JedaTypography.heading3),
+            const Text('Pilih Rentang Jam Fokus (24 Jam)', style: JedaTypography.heading3),
             const SizedBox(height: 4),
             const Text(
-              'Sentuh atau geser lingkaran jam 24-jam di bawah untuk menentukan waktu mulai dan selesai penguncian.',
+              'Ketuk Mulai atau Selesai lalu gulir roda jam dan menit di bawah.',
               style: JedaTypography.caption,
             ),
             const SizedBox(height: 16),
 
-            // 24-Hour Circular Clock Range Picker
-            Circular24HourClockPicker(
+            // 24-Hour Drum/Wheel Range Picker (Opsi A without presets)
+            ScheduleTimeWheelPicker(
               startTime: _startTime,
               endTime: _endTime,
               onStartTimeChanged: (newStart) {
