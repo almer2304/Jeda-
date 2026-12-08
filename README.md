@@ -109,8 +109,8 @@ D:/Jeda/
 
 ### 1. Instalasi APK (GitHub Releases)
 1. Unduh APK rilis universal (`jeda.apk`, mendukung `arm64-v8a`, `armeabi-v7a`, `x86_64`):
-   * **Tautan:** `https://github.com/almer2304/Jeda-/releases/latest/download/jeda.apk`
-   * **Build Source Commit (rilis terakhir):** `891d685` *(SHA-256: `8a87a3e4d9be3bac6836d534734d93c176d171f67d6eee2a2c73e796cd2381f3`)*
+   * **Tautan:** `https://jeda-landing-page.vercel.app/jeda.apk`
+   * **Build Source Commit:** `93d2ef0` *(59.8 MB, SHA-256: `8706101abee13c86da4b07edc18428ee4f7364acdf873fdeaa6bc473dca401fc`)*
 2. Pasang di Android 8.0+ (API 26+). *(Catatan migrasi: jika sebelumnya memasang build lama dengan izin Administrator Perangkat aktif, nonaktifkan dulu di Pengaturan Android sebelum memperbarui.)*
 3. Ikuti **Wizard Izin Bertingkat**:
    * **Level 1 (Wajib):** Akses Penggunaan, Tampil di Atas Aplikasi Lain, dan Notifikasi.
