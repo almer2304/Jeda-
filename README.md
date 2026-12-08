@@ -133,11 +133,9 @@ flutter test
 cd android; .\gradlew.bat :app:testDebugUnitTest --no-daemon
 ```
 
-Panduan uji perangkat fisik tersedia di:
+Dokumentasi audit & transparansi:
 * [PERMISSIONS.md](./PERMISSIONS.md) — transparansi izin termasuk hasil audit *merged manifest* FCM
 * [AUDIT.md](./AUDIT.md) — ringkasan audit keamanan, privasi, dan keterbatasan yang diketahui
-* [STREAK_AUDIT.md](./STREAK_AUDIT.md) — audit sistem streak sebelum redesain
-* [docs/MANUAL_TEST_T13.md](./docs/MANUAL_TEST_T13.md), [docs/MANUAL_TEST_T14.md](./docs/MANUAL_TEST_T14.md), [docs/MANUAL_TEST_T15.md](./docs/MANUAL_TEST_T15.md), & [docs/FIELD_TEST.md](./docs/FIELD_TEST.md)
 
 ---
 
