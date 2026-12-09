@@ -202,6 +202,30 @@ class NativeBridgeService {
     } catch (_) {}
   }
 
+  Future<void> saveHeartbeatCredentials({
+    required String deviceId,
+    String? deviceSecret,
+    required String apiBaseUrl,
+  }) async {
+    try {
+      await _channel.invokeMethod('saveHeartbeatCredentials', {
+        'deviceId': deviceId,
+        if (deviceSecret != null) 'deviceSecret': deviceSecret,
+        'apiBaseUrl': apiBaseUrl,
+      });
+    } on MissingPluginException {
+      // Safe fallback in unit/widget tests
+    } catch (_) {}
+  }
+
+  Future<void> clearHeartbeatCredentials() async {
+    try {
+      await _channel.invokeMethod('clearHeartbeatCredentials');
+    } on MissingPluginException {
+      // Safe fallback in unit/widget tests
+    } catch (_) {}
+  }
+
   Stream<String> get appBlockedEvents {
     return _eventChannel.receiveBroadcastStream().map((dynamic event) => event.toString());
   }

@@ -430,6 +430,20 @@ class MainActivity : FlutterActivity() {
                             ?.edit()
                             ?.putBoolean("is_commitment_mode", isCommitment)
                             ?.apply()
+                        HeartbeatScheduler.syncSchedule(this)
+                        result.success(true)
+                    }
+                    "saveHeartbeatCredentials" -> {
+                        val deviceId = call.argument<String>("deviceId") ?: ""
+                        val deviceSecret = call.argument<String>("deviceSecret")
+                        val apiBaseUrl = call.argument<String>("apiBaseUrl") ?: ""
+                        if (deviceId.isNotEmpty() && apiBaseUrl.isNotEmpty()) {
+                            HeartbeatScheduler.saveCredentials(this, deviceId, deviceSecret, apiBaseUrl)
+                        }
+                        result.success(true)
+                    }
+                    "clearHeartbeatCredentials" -> {
+                        HeartbeatScheduler.clearCredentials(this)
                         result.success(true)
                     }
                     "syncServerTimeUtc" -> {

@@ -569,13 +569,13 @@ class ApiService {
   // T15 — TRUSTED PERSON, UNLOCK REQUESTS, & DEVICES
   // =========================================================================
 
-  Future<void> registerDevice({
+  Future<String?> registerDevice({
     required String deviceId,
     String? fcmToken,
     String? appVersion,
   }) async {
     try {
-      await _dio.post(
+      final res = await _dio.post(
         ApiConstants.devicesRegister,
         data: {
           'device_id': deviceId,
@@ -584,6 +584,10 @@ class ApiService {
           'platform': 'android',
         },
       );
+      if (res.data is Map<String, dynamic>) {
+        return res.data['device_secret']?.toString();
+      }
+      return null;
     } on DioException catch (e) {
       throw _handleError(e);
     }

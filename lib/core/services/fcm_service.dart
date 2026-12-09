@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import '../constants/api_constants.dart';
 import 'api_service.dart';
+import 'native_bridge_service.dart';
 import 'storage_service.dart';
 
 /// Top-level background handler required by firebase_messaging.
@@ -83,6 +85,8 @@ class FcmService {
 
   void _emitRemoteMessage(RemoteMessage msg, {required bool openedFromTap}) {
     final type = (msg.data['type'] ?? 'general').toString();
+    // Ignore silent server heartbeat probes — zero UI noise for the user
+    if (type == 'jeda_probe') return;
     final title = msg.notification?.title ?? 'Jeda';
     final body = msg.notification?.body ?? 'Ada pembaruan baru di Jeda.';
     _eventsController.add(
@@ -96,10 +100,11 @@ class FcmService {
     );
   }
 
-  /// Registers current device FCM token after login and subscribes to token refreshes.
+  /// Registers current device FCM token + heartbeat secret after login and subscribes to token refreshes.
   Future<void> registerDeviceIfLoggedIn({
     required ApiService api,
     required StorageService storage,
+    NativeBridgeService? nativeBridge,
     String appVersion = '1.0.0',
   }) async {
     final isLogged = await api.isLoggedIn();
@@ -107,48 +112,66 @@ class FcmService {
     if (!isLogged) return;
 
     await initialize();
-    if (!_firebaseReady) return;
+    final deviceId = await storage.getOrCreateDeviceId();
+    final bridge = nativeBridge ?? NativeBridgeService();
+
+    String? token;
+    if (_firebaseReady) {
+      try {
+        await FirebaseMessaging.instance.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        // ignore: deprecated_member_use
+        token = await FirebaseMessaging.instance.getToken();
+      } catch (_) {}
+    }
 
     try {
-      await FirebaseMessaging.instance.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-
-      final deviceId = await storage.getOrCreateDeviceId();
-      // ignore: deprecated_member_use
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token != null && token.isNotEmpty && _loggedIn) {
-        await api.registerDevice(
+      if (_loggedIn) {
+        final issuedSecret = await api.registerDevice(
           deviceId: deviceId,
           fcmToken: token,
           appVersion: appVersion,
         );
+        await bridge.saveHeartbeatCredentials(
+          deviceId: deviceId,
+          deviceSecret: issuedSecret,
+          apiBaseUrl: ApiConstants.baseUrl,
+        );
       }
 
-      await _tokenRefreshSub?.cancel();
-      // ignore: deprecated_member_use
-      _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-        if (!_loggedIn || newToken.isEmpty) return;
-        try {
-          await api.registerDevice(
-            deviceId: deviceId,
-            fcmToken: newToken,
-            appVersion: appVersion,
-          );
-        } catch (_) {}
-      });
+      if (_firebaseReady) {
+        await _tokenRefreshSub?.cancel();
+        // ignore: deprecated_member_use
+        _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+          if (!_loggedIn || newToken.isEmpty) return;
+          try {
+            final issuedSecret = await api.registerDevice(
+              deviceId: deviceId,
+              fcmToken: newToken,
+              appVersion: appVersion,
+            );
+            await bridge.saveHeartbeatCredentials(
+              deviceId: deviceId,
+              deviceSecret: issuedSecret,
+              apiBaseUrl: ApiConstants.baseUrl,
+            );
+          } catch (_) {}
+        });
+      }
     } catch (_) {
       // Graceful fallback: polling & in-app notifications remain functional
     }
   }
 
-  /// Stops sending token updates for the logged-out account.
+  /// Stops sending token updates and cancels background heartbeat for the logged-out account.
   Future<void> onLogout() async {
     _loggedIn = false;
     await _tokenRefreshSub?.cancel();
     _tokenRefreshSub = null;
+    await NativeBridgeService().clearHeartbeatCredentials();
   }
 
   Future<void> dispose() async {

@@ -683,8 +683,12 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
     try {
       if (!await api.isLoggedIn()) return;
-      // Register FCM token (graceful fallback if Play Services/permission missing)
-      FcmService.instance.registerDeviceIfLoggedIn(api: api, storage: storage);
+      // Register FCM token + native heartbeat credentials (graceful fallback if Play Services/permission missing)
+      FcmService.instance.registerDeviceIfLoggedIn(
+        api: api,
+        storage: storage,
+        nativeBridge: nativeBridge,
+      );
 
       final snap = await api.getTrustedMe();
       final modeState = await storage.saveCachedTrustedMe(snap);
