@@ -384,7 +384,7 @@ class RulePolicy {
       const Duration(hours: PolicyConstants.loosenConfirmWindowHours),
     );
 
-    if (isCommitmentMode && !oldRule.isDemo) {
+    if (isCommitmentMode) {
       return RuleChangeDecision(
         action: RuleChangeAction.requireTrustedApproval,
         loosenEvaluation: loosen,

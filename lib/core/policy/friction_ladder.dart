@@ -76,9 +76,9 @@ class FrictionLadder {
       );
     }
 
-    // Mode Komitmen (non-demo): EVERY temporary access attempt (including Detox Penuh, from attempt #1)
-    // requires Trusted Person approval — no 3 self-granted passes.
-    if (mode == EnforcementMode.komitmen && !isDemo) {
+    // Mode Komitmen: EVERY temporary access attempt (including Detox Penuh & Mode Demo
+    // while Mode Komitmen is active, from attempt #1) requires Trusted Person approval.
+    if (mode == EnforcementMode.komitmen) {
       return LadderStep(
         attemptNoToday: safeAttempt,
         ladderLevel: safeAttempt,

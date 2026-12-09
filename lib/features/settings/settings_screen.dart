@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/api_service.dart';
+import '../../core/services/fcm_service.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/providers/auth_provider.dart';
@@ -25,6 +27,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isCloudRuleSyncEnabled = false;
   bool _autostartConfirmed = false;
   bool _recentsLockConfirmed = false;
+  String? _switchingDemoRole;
   String _manufacturer = '';
   Future<Map<String, bool>>? _permissionsFuture;
 
@@ -430,42 +433,50 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildSectionHeader('Mode Demo (Evaluasi)'),
           JedaCard(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: SwitchListTile(
-              title: const Text('Mode Demo', style: JedaTypography.labelBold),
-              subtitle: const Text(
-                'Hanya dapat dinyalakan saat tidak ada kunci aktif. Kunci yang dibuat selama Mode Demo ditandai terpisah (durasi 2 menit, selalu bisa dibatalkan) dan tidak mempengaruhi kunci nyata.',
-                style: JedaTypography.caption,
-              ),
-              value: _isDemoMode,
-              activeThumbColor: JedaColors.primary,
-              onChanged: (val) async {
-                final storage = ref.read(storageServiceProvider);
-                if (val && storage.hasActiveNonDemoLocks()) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Mode Demo hanya bisa dinyalakan saat tidak ada kunci aktif.',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-                await storage.setDemoMode(val);
-                await ref.read(nativeBridgeServiceProvider).setDemoMode(val);
-                ref.read(demoModeProvider.notifier).state = val;
-                if (context.mounted) {
-                  setState(() => _isDemoMode = val);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        val
-                            ? 'Mode Demo aktif. Banner MODE DEMO ditampilkan permanen.'
-                            : 'Mode Demo dinonaktifkan. Kunci non-demo tetap aman.',
-                      ),
-                    ),
-                  );
-                }
-              },
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text('Mode Demo', style: JedaTypography.labelBold),
+                  subtitle: const Text(
+                    'Hanya dapat dinyalakan saat tidak ada kunci aktif. Kunci yang dibuat selama Mode Demo ditandai terpisah (jeda cepat, selalu bisa dihapus) dan tidak mempengaruhi kunci nyata.',
+                    style: JedaTypography.caption,
+                  ),
+                  value: _isDemoMode,
+                  activeThumbColor: JedaColors.primary,
+                  onChanged: (val) async {
+                    final storage = ref.read(storageServiceProvider);
+                    if (val && storage.hasActiveNonDemoLocks()) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Mode Demo hanya bisa dinyalakan saat tidak ada kunci aktif.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    await storage.setDemoMode(val);
+                    await ref.read(nativeBridgeServiceProvider).setDemoMode(val);
+                    ref.read(demoModeProvider.notifier).state = val;
+                    if (context.mounted) {
+                      setState(() => _isDemoMode = val);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            val
+                                ? 'Mode Demo aktif. Anda dapat mengganti 2 akun demo di bawah ini.'
+                                : 'Mode Demo dinonaktifkan. Kunci non-demo tetap aman.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+                if (_isDemoMode) ...[
+                  const Divider(height: 1),
+                  _buildDemoAccountSwitcher(),
+                ],
+              ],
             ),
           ),
 
@@ -571,5 +582,135 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildDemoAccountSwitcher() {
+    final currentUsername = ref.watch(authStateProvider).valueOrNull?.username;
+    final isOwnerActive = currentUsername == 'demo_pemilik';
+    final isTrustedActive = currentUsername == 'demo_terpercaya';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Akun Demo Evaluasi (Uji 2 Peran di 1 HP)',
+            style: JedaTypography.labelBold,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Kedua akun ini sudah saling follow secara otomatis. Ganti peran kapan saja tanpa mengetik password untuk menguji alur Mode Komitmen.',
+            style: JedaTypography.caption,
+          ),
+          const SizedBox(height: 12),
+          _buildDemoAccountTile(
+            title: 'Akun Demo 1 — Pemilik',
+            subtitle: 'Uji penguncian, minta izin buka, & kirim permintaan ke orang terpercaya.',
+            role: 'owner',
+            icon: Icons.person_outline_rounded,
+            isActive: isOwnerActive,
+          ),
+          const SizedBox(height: 8),
+          _buildDemoAccountTile(
+            title: 'Akun Demo 2 — Orang Terpercaya',
+            subtitle: 'Terima undangan & setujui/tolak permintaan dari Akun Demo 1.',
+            role: 'trusted',
+            icon: Icons.verified_user_outlined,
+            isActive: isTrustedActive,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDemoAccountTile({
+    required String title,
+    required String subtitle,
+    required String role,
+    required IconData icon,
+    required bool isActive,
+  }) {
+    final isBusy = _switchingDemoRole != null;
+    final isThisLoading = _switchingDemoRole == role;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isActive ? JedaColors.primary.withValues(alpha: 0.08) : JedaColors.background,
+        borderRadius: JedaRadii.borderR12,
+        border: Border.all(
+          color: isActive ? JedaColors.primary : JedaColors.border,
+          width: isActive ? 1.4 : 1,
+        ),
+      ),
+      child: ListTile(
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        leading: Icon(
+          icon,
+          color: isActive ? JedaColors.primaryDark : JedaColors.textSecondary,
+        ),
+        title: Text(title, style: JedaTypography.labelBold),
+        subtitle: Text(subtitle, style: JedaTypography.caption),
+        trailing: isThisLoading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: JedaColors.primary),
+              )
+            : isActive
+                ? const JedaBadge(label: 'Aktif', variant: JedaBadgeVariant.success)
+                : TextButton(
+                    onPressed: isBusy ? null : () => _switchDemoAccount(role),
+                    child: const Text('Pakai'),
+                  ),
+        onTap: (isBusy || isActive) ? null : () => _switchDemoAccount(role),
+      ),
+    );
+  }
+
+  Future<void> _switchDemoAccount(String role) async {
+    setState(() => _switchingDemoRole = role);
+    try {
+      final user = await ref.read(authStateProvider.notifier).loginDemo(role);
+      final api = ref.read(apiServiceProvider);
+      final storage = ref.read(storageServiceProvider);
+      final nativeBridge = ref.read(nativeBridgeServiceProvider);
+
+      try {
+        final snap = await api.getTrustedMe();
+        final modeState = await storage.saveCachedTrustedMe(snap);
+        await nativeBridge.setCommitmentMode(modeState.isCommitmentMode);
+      } catch (_) {}
+
+      FcmService.instance.registerDeviceIfLoggedIn(
+        api: api,
+        storage: storage,
+        nativeBridge: nativeBridge,
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Berhasil masuk sebagai ${user?.displayName ?? (role == 'owner' ? 'Demo Pemilik' : 'Demo Orang Terpercaya')}.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: JedaColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _switchingDemoRole = null);
+      }
+    }
   }
 }
