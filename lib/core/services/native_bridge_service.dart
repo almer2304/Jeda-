@@ -202,6 +202,14 @@ class NativeBridgeService {
     } catch (_) {}
   }
 
+  Future<void> setSessionReminderEnabled(bool enabled) async {
+    try {
+      await _channel.invokeMethod('setSessionReminderEnabled', {'enabled': enabled});
+    } on MissingPluginException {
+      // Safe fallback in unit/widget tests
+    } catch (_) {}
+  }
+
   Future<void> saveHeartbeatCredentials({
     required String deviceId,
     String? deviceSecret,

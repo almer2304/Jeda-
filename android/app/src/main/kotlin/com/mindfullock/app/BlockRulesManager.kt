@@ -15,6 +15,7 @@ object BlockRulesManager {
     private const val PREFS_NAME = "JedaNativePrefs"
     private const val KEY_BLOCKED_RULES = "blocked_rules_json"
     private const val KEY_DEMO_MODE = "demo_mode_enabled"
+    private const val KEY_SESSION_REMINDER_ENABLED = "session_reminder_enabled"
 
     private val blockedRules = mutableListOf<JSONObject>()
     @Volatile
@@ -122,6 +123,46 @@ object BlockRulesManager {
         val ceVal = try { cePrefs?.getBoolean(KEY_DEMO_MODE, false) } catch (_: Exception) { null }
         val dpVal = try { dpPrefs?.getBoolean(KEY_DEMO_MODE, false) } catch (_: Exception) { null }
         return (ceVal == true) || (dpVal == true)
+    }
+
+    fun saveSessionReminderEnabled(context: Context, enabled: Boolean) {
+        try {
+            getCredentialPrefsOrNull(context)?.edit()?.putBoolean(KEY_SESSION_REMINDER_ENABLED, enabled)?.commit()
+        } catch (_: Exception) {}
+        try {
+            getDeviceProtectedPrefs(context)?.edit()?.putBoolean(KEY_SESSION_REMINDER_ENABLED, enabled)?.commit()
+        } catch (_: Exception) {}
+    }
+
+    fun isSessionReminderEnabled(context: Context?): Boolean {
+        if (context == null) return true
+        val cePrefs = getCredentialPrefsOrNull(context)
+        val dpPrefs = getDeviceProtectedPrefs(context)
+        if (cePrefs != null && cePrefs.contains(KEY_SESSION_REMINDER_ENABLED)) {
+            return try { cePrefs.getBoolean(KEY_SESSION_REMINDER_ENABLED, true) } catch (_: Exception) { true }
+        }
+        if (dpPrefs != null && dpPrefs.contains(KEY_SESSION_REMINDER_ENABLED)) {
+            return try { dpPrefs.getBoolean(KEY_SESSION_REMINDER_ENABLED, true) } catch (_: Exception) { true }
+        }
+        return true // Default ON
+    }
+
+    /**
+     * Returns true when [packageName] is registered under Jadwal Harian or Kuota Harian
+     * and is currently NOT blocked (free time / remaining quota).
+     */
+    @Synchronized
+    fun isEligibleForSessionReminder(packageName: String, context: Context? = null): Boolean {
+        if (packageName.isEmpty()) return false
+        if (context != null && !isCacheInitialized) {
+            loadRules(context)
+        }
+        val hasScheduleOrQuota = blockedRules.any { rule ->
+            rule.optString("packageName") == packageName &&
+                (rule.optBoolean("isScheduled", false) || rule.optBoolean("isQuota", false))
+        }
+        if (!hasScheduleOrQuota) return false
+        return !isAppBlocked(packageName, context)
     }
 
     private fun getTodayDateString(trustedNowUtc: Long): String {
@@ -240,8 +281,10 @@ object BlockRulesManager {
     @Synchronized
     fun hasActiveRuleNow(context: Context? = null): Boolean {
         val trustedNow = ClockGuard.trustedNowUtc(context)
+        val reminderOn = isSessionReminderEnabled(context)
         for (rule in blockedRules) {
             if (rule.optBoolean("isQuota", false)) return true
+            if (reminderOn && rule.optBoolean("isScheduled", false)) return true
             if (checkRuleBlocked(rule, trustedNow)) return true
         }
         return false

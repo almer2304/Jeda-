@@ -277,6 +277,18 @@ class StorageService {
     }
   }
 
+  bool isSessionReminderEnabled() {
+    try {
+      return _statsBox.get('session_reminder_enabled', defaultValue: true) as bool;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> setSessionReminderEnabled(bool enabled) async {
+    await _statsBox.put('session_reminder_enabled', enabled);
+  }
+
   Future<int> getStreakDays() async {
     return getStreakDaysSync();
   }

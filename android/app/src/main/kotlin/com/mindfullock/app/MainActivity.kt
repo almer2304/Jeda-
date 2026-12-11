@@ -421,6 +421,14 @@ class MainActivity : FlutterActivity() {
                         BlockRulesManager.saveDemoModeEnabled(this, enabled)
                         result.success(null)
                     }
+                    "setSessionReminderEnabled" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: true
+                        BlockRulesManager.saveSessionReminderEnabled(this, enabled)
+                        if (!enabled) {
+                            OverlayManager.getInstance(this).hideReminderOverlay()
+                        }
+                        result.success(true)
+                    }
                     "getTrustedNowUtc" -> {
                         result.success(ClockGuard.trustedNowUtc(this))
                     }

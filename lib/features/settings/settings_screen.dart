@@ -5,6 +5,7 @@ import '../../core/services/fcm_service.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/providers/auth_provider.dart';
+import '../../core/providers/inbox_provider.dart';
 import '../../core/theme/jeda_colors.dart';
 import '../../core/theme/jeda_radii.dart';
 import '../../core/theme/jeda_typography.dart';
@@ -24,6 +25,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isDemoMode = false;
+  bool _isSessionReminderEnabled = true;
   bool _isCloudRuleSyncEnabled = false;
   bool _autostartConfirmed = false;
   bool _recentsLockConfirmed = false;
@@ -40,6 +42,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (!mounted) return;
       setState(() {
         _isDemoMode = storage.isDemoMode();
+        _isSessionReminderEnabled = storage.isSessionReminderEnabled();
         _isCloudRuleSyncEnabled = storage.isCloudRuleSyncEnabled();
         _autostartConfirmed = storage.isAutostartConfirmed();
         _recentsLockConfirmed = storage.isRecentsLockConfirmed();
@@ -409,6 +412,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           VendorAutostartGuideCard(detectedManufacturer: _manufacturer),
 
           const SizedBox(height: 24),
+          _buildSectionHeader('Pengingat Waktu Luang'),
+          JedaCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: SwitchListTile(
+              title: const Text('Pengingat Jeda 20 Menit', style: JedaTypography.labelBold),
+              subtitle: Text(
+                _isDemoMode
+                    ? 'Aktif (Mode Demo: muncul tiap 30 detik, reset jika istirahat ≥ 10 detik) saat memakai aplikasi Jadwal Harian atau Kuota Harian di waktu luang.'
+                    : 'Munculkan overlay peringatan lembut tiap 20 menit saat memakai aplikasi Jadwal Harian (di luar jam kunci) atau Kuota Harian (kuota masih tersisa). Reset jika istirahat ≥ 5 menit.',
+                style: JedaTypography.caption,
+              ),
+              value: _isSessionReminderEnabled,
+              activeThumbColor: JedaColors.primary,
+              onChanged: (val) async {
+                final storage = ref.read(storageServiceProvider);
+                await storage.setSessionReminderEnabled(val);
+                await ref.read(nativeBridgeServiceProvider).setSessionReminderEnabled(val);
+                if (mounted) {
+                  setState(() => _isSessionReminderEnabled = val);
+                }
+              },
+            ),
+          ),
+
+          const SizedBox(height: 24),
           _buildSectionHeader('Akuntabilitas Sosial'),
           JedaCard(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -688,6 +716,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         storage: storage,
         nativeBridge: nativeBridge,
       );
+
+      await ref.read(inboxProvider.notifier).refresh();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

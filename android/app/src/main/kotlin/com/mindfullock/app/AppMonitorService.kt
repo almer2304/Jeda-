@@ -38,6 +38,7 @@ class AppMonitorService : Service() {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private lateinit var detectorSelector: DetectorSelector
+    private val sessionReminderTracker = SessionReminderTracker()
 
     @Volatile
     private var currentForegroundPackage: String = ""
@@ -144,6 +145,11 @@ class AppMonitorService : Service() {
 
         currentForegroundPackage = foregroundApp
 
+        // Dismiss soft session reminder if user switched away from the reminded app
+        if (overlayManager.isReminderShowing() && overlayManager.reminderPackageName != foregroundApp) {
+            overlayManager.hideReminderOverlay()
+        }
+
         // Evaluate cached rules (direct, scheduled, quota) + dynamic strict mode guard
         val evalStartMs = SystemClock.elapsedRealtime()
         val isBlocked = BlockRulesManager.isAppBlocked(foregroundApp, this) ||
@@ -233,6 +239,24 @@ class AppMonitorService : Service() {
                             // Re-check immediately in case this tick exhausted the daily quota
                             if (BlockRulesManager.isAppBlocked(activePkg, this@AppMonitorService)) {
                                 handleForegroundPackage(activePkg)
+                            } else if (
+                                BlockRulesManager.isSessionReminderEnabled(this@AppMonitorService) &&
+                                BlockRulesManager.isEligibleForSessionReminder(activePkg, this@AppMonitorService)
+                            ) {
+                                val isDemo = BlockRulesManager.isDemoModeEnabled(this@AppMonitorService)
+                                val triggeredSec = sessionReminderTracker.onTick(
+                                    packageName = activePkg,
+                                    deltaSeconds = elapsedSec,
+                                    nowElapsedMs = nowElapsed,
+                                    isDemoMode = isDemo
+                                )
+                                if (triggeredSec != null) {
+                                    val label = SessionReminderTracker.formatDurationLabel(triggeredSec, isDemo)
+                                    OverlayManager.getInstance(this@AppMonitorService)
+                                        .showSessionReminderOverlay(activePkg, label, isDemo) {
+                                            sendUserToHome()
+                                        }
+                                }
                             }
                         }
                     }

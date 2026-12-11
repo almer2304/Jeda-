@@ -30,6 +30,12 @@ class OverlayManager private constructor(context: Context) {
     private var overlayView: View? = null
     @Volatile
     private var isOverlayShowing = false
+    private var reminderOverlayView: View? = null
+    @Volatile
+    private var isReminderShowing = false
+    @Volatile
+    var reminderPackageName = ""
+        private set
     private var countDownTimer: CountDownTimer? = null
     private var pendingHomeHideRunnable: Runnable? = null
 
@@ -100,6 +106,9 @@ class OverlayManager private constructor(context: Context) {
             mainHandler.removeCallbacks(it)
             pendingHomeHideRunnable = null
         }
+
+        // Hard block always supersedes any soft session reminder
+        hideReminderOverlayInternal()
 
         // Sync state: if view is gone but flag is stale, reset
         if (isOverlayShowing && overlayView == null) {
@@ -442,7 +451,225 @@ class OverlayManager private constructor(context: Context) {
         }
     }
 
+    /**
+     * Shows a calm, non-blocking 20-minute (30s in Demo) Mindful Session Reminder overlay
+     * when the user is using a Jadwal Harian or Kuota Harian app during free time.
+     */
+    fun showSessionReminderOverlay(
+        packageName: String,
+        durationLabel: String,
+        isDemoMode: Boolean,
+        onCloseApp: () -> Unit
+    ) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showSessionReminderInternal(packageName, durationLabel, isDemoMode, onCloseApp)
+        } else {
+            mainHandler.post {
+                showSessionReminderInternal(packageName, durationLabel, isDemoMode, onCloseApp)
+            }
+        }
+    }
+
+    private fun showSessionReminderInternal(
+        packageName: String,
+        durationLabel: String,
+        isDemoMode: Boolean,
+        onCloseApp: () -> Unit
+    ) {
+        if (isOverlayShowing || !isPermissionGranted()) return
+        if (isReminderShowing && reminderOverlayView != null) return
+
+        val density = appContext.resources.displayMetrics.density
+        val appLabel = resolveAppLabel(packageName, packageName)
+
+        try {
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else
+                    @Suppress("DEPRECATION")
+                    WindowManager.LayoutParams.TYPE_PHONE,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            params.gravity = Gravity.CENTER
+
+            val backdrop = LinearLayout(appContext).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.parseColor("#B81D231F"))
+                val pad = (24 * density).toInt()
+                setPadding(pad, pad, pad, pad)
+            }
+
+            val cardBg = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#FAF6EE"))
+                cornerRadius = 22f * density
+            }
+
+            val card = LinearLayout(appContext).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = cardBg
+                val padH = (22 * density).toInt()
+                val padV = (24 * density).toInt()
+                setPadding(padH, padV, padH, padV)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            try {
+                val iconDrawable = appContext.packageManager.getApplicationIcon(packageName)
+                val iconSize = (52 * density).toInt()
+                val iconView = ImageView(appContext).apply {
+                    setImageDrawable(iconDrawable)
+                    layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+                        bottomMargin = (12 * density).toInt()
+                    }
+                }
+                card.addView(iconView)
+            } catch (_: Exception) {}
+
+            val badgeBg = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#E6EFE4"))
+                cornerRadius = 12f * density
+            }
+            val badge = TextView(appContext).apply {
+                text = if (isDemoMode) "Pengingat Jeda • Mode Demo" else "Pengingat Jeda"
+                setTextColor(Color.parseColor("#2F5A38"))
+                textSize = 12f
+                background = badgeBg
+                setPadding((12 * density).toInt(), (5 * density).toInt(), (12 * density).toInt(), (5 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (12 * density).toInt()
+                }
+            }
+            card.addView(badge)
+
+            val title = TextView(appContext).apply {
+                text = "Sudah $durationLabel di $appLabel"
+                setTextColor(Color.parseColor("#1F2922"))
+                textSize = 19f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8 * density).toInt()
+                }
+            }
+            card.addView(title)
+
+            val message = TextView(appContext).apply {
+                text = "Kamu masih di waktu luang, tapi mengambil jeda sebentar membantumu tetap sadar dan tidak kebablasan."
+                setTextColor(Color.parseColor("#546158"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (20 * density).toInt()
+                }
+            }
+            card.addView(message)
+
+            val primaryBtnBg = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#3E6B48"))
+                cornerRadius = 14f * density
+            }
+            val closeBtn = Button(appContext).apply {
+                text = "Tutup Aplikasi"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                background = primaryBtnBg
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (48 * density).toInt()
+                ).apply {
+                    bottomMargin = (10 * density).toInt()
+                }
+                setOnClickListener {
+                    hideReminderOverlayInternal()
+                    onCloseApp()
+                }
+            }
+            card.addView(closeBtn)
+
+            val secondaryBtnBg = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                setStroke((1.5f * density).toInt(), Color.parseColor("#C7D3C9"))
+                cornerRadius = 14f * density
+            }
+            val continueBtn = Button(appContext).apply {
+                text = "Lanjut Pakai"
+                isAllCaps = false
+                setTextColor(Color.parseColor("#354439"))
+                textSize = 14.5f
+                background = secondaryBtnBg
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (46 * density).toInt()
+                )
+                setOnClickListener {
+                    hideReminderOverlayInternal()
+                }
+            }
+            card.addView(continueBtn)
+
+            backdrop.addView(card)
+            windowManager.addView(backdrop, params)
+            reminderOverlayView = backdrop
+            reminderPackageName = packageName
+            isReminderShowing = true
+        } catch (e: Exception) {
+            isReminderShowing = false
+            reminderOverlayView = null
+            reminderPackageName = ""
+            Log.w("JedaOverlay", "Failed showing session reminder: ${e.message}")
+        }
+    }
+
+    fun hideReminderOverlay() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            hideReminderOverlayInternal()
+        } else {
+            mainHandler.post { hideReminderOverlayInternal() }
+        }
+    }
+
+    private fun hideReminderOverlayInternal() {
+        try {
+            if (reminderOverlayView != null) {
+                try {
+                    windowManager.removeView(reminderOverlayView)
+                } catch (_: Exception) {}
+                reminderOverlayView = null
+            }
+        } catch (_: Exception) {
+        } finally {
+            isReminderShowing = false
+            reminderPackageName = ""
+        }
+    }
+
+    fun isReminderShowing(): Boolean {
+        if (reminderOverlayView == null) isReminderShowing = false
+        return isReminderShowing
+    }
+
     private fun hideOverlayInternal() {
+        hideReminderOverlayInternal()
         try {
             pendingHomeHideRunnable?.let {
                 mainHandler.removeCallbacks(it)
