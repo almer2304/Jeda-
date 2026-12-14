@@ -27,8 +27,12 @@ import '../../core/widgets/jeda_card.dart';
 import '../lock_manager/add_lock_screen.dart';
 import '../lock_manager/add_quota_screen.dart';
 import '../education/education_screen.dart';
+import '../inbox/inbox_screen.dart';
 import '../settings/settings_screen.dart';
 import '../gamification/gamification_screen.dart';
+import '../../core/models/api_models.dart';
+import '../../core/providers/auth_provider.dart';
+import '../../core/providers/inbox_provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/fcm_service.dart';
 import '../trusted/incoming_requests_screen.dart';
@@ -46,9 +50,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   int _currentIndex = 0;
   final Set<int> _loadedTabs = {0};
 
+  Widget _buildInboxNavIcon({required bool selected, required int badgeCount}) {
+    final icon = Icon(selected ? Icons.inbox_rounded : Icons.inbox_outlined);
+    if (badgeCount <= 0) return icon;
+    return Badge(
+      label: Text(badgeCount > 99 ? '99+' : '$badgeCount'),
+      backgroundColor: JedaColors.error,
+      textColor: Colors.white,
+      child: icon,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDemoMode = ref.watch(demoModeProvider);
+    final inboxBadgeCount = ref.watch(inboxProvider.select((s) => s.totalBadgeCount));
     return Scaffold(
       body: Column(
         children: [
@@ -88,9 +104,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               index: _currentIndex,
               children: [
                 DashboardBody(isTabVisible: _currentIndex == 0),
-                _loadedTabs.contains(1) ? const GamificationScreen() : const SizedBox.shrink(),
-                _loadedTabs.contains(2) ? const EducationScreen() : const SizedBox.shrink(),
-                _loadedTabs.contains(3) ? const SettingsScreen() : const SizedBox.shrink(),
+                _loadedTabs.contains(1) ? const InboxScreen() : const SizedBox.shrink(),
+                _loadedTabs.contains(2) ? const GamificationScreen() : const SizedBox.shrink(),
+                _loadedTabs.contains(3) ? const EducationScreen() : const SizedBox.shrink(),
+                _loadedTabs.contains(4) ? const SettingsScreen() : const SizedBox.shrink(),
               ],
             ),
           ),
@@ -102,28 +119,36 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           if (index != 0) {
             SpotlightCoachMark.dismiss();
           }
+          if (index == 1) {
+            ref.read(inboxProvider.notifier).refresh(silent: true);
+          }
           setState(() {
             _currentIndex = index;
             _loadedTabs.add(index);
           });
         },
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Beranda',
           ),
           NavigationDestination(
+            icon: _buildInboxNavIcon(selected: false, badgeCount: inboxBadgeCount),
+            selectedIcon: _buildInboxNavIcon(selected: true, badgeCount: inboxBadgeCount),
+            label: 'Inbox',
+          ),
+          const NavigationDestination(
             icon: Icon(Icons.people_outline),
             selectedIcon: Icon(Icons.people),
             label: 'Komunitas',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.menu_book_outlined),
             selectedIcon: Icon(Icons.menu_book),
             label: 'Edukasi',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.tune_outlined),
             selectedIcon: Icon(Icons.tune),
             label: 'Pengaturan',
@@ -221,9 +246,31 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   }
 
   @override
+  void didUpdateWidget(covariant DashboardBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isTabVisible && widget.isTabVisible) {
+      // Immediately reflect cached Mode Komitmen & coach-mark on Frame 1 when returning to Beranda
+      final storage = ref.read(storageServiceProvider);
+      final cachedCommitment = storage.isCommitmentMode();
+      final cachedPending = storage.getActivePendingChange();
+      if (cachedCommitment != _isCommitmentMode || cachedPending?.id != _activePendingChange?.id) {
+        setState(() {
+          _isCommitmentMode = cachedCommitment;
+          _activePendingChange = cachedPending;
+        });
+      }
+      _maybeShowStatusCoachMark(storage);
+      _initData();
+    } else if (oldWidget.isTabVisible && !widget.isTabVisible) {
+      SpotlightCoachMark.dismiss();
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _initData();
+      ref.read(inboxProvider.notifier).refresh(silent: true);
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       _countdownTimer?.cancel();
       _countdownTimer = null;
@@ -470,6 +517,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       ),
     );
     _initData();
+    ref.read(inboxProvider.notifier).refresh(silent: true);
   }
 
   void _handleNeutralPushEvent(NeutralPushEvent event) {
@@ -491,6 +539,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       ),
     );
     _initData();
+    ref.read(inboxProvider.notifier).refresh(silent: true);
   }
 
   void _maybeShowStatusCoachMark(StorageService storage) {
@@ -693,6 +742,14 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       final snap = await api.getTrustedMe();
       final modeState = await storage.saveCachedTrustedMe(snap);
       await nativeBridge.setCommitmentMode(modeState.isCommitmentMode);
+
+      // Reflect Mode Komitmen immediately without waiting for secondary request calls
+      if (mounted && _isCommitmentMode != modeState.isCommitmentMode) {
+        setState(() {
+          _isCommitmentMode = modeState.isCommitmentMode;
+        });
+        _maybeShowStatusCoachMark(storage);
+      }
 
       int incomingPending = 0;
       try {
@@ -1021,6 +1078,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       ),
     );
     _initData();
+    ref.read(inboxProvider.notifier).refresh(silent: true);
   }
 
   Future<void> _openEditQuota(QuotaEntry quota, BuildContext sheetCtx) async {
@@ -1033,6 +1091,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       ),
     );
     _initData();
+    ref.read(inboxProvider.notifier).refresh(silent: true);
   }
 
   Future<List<UnlockAttemptRecord>> _loadTodayGrantedPasses() async {
@@ -1802,6 +1861,14 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<UserModel?>>(authStateProvider, (previous, next) {
+      final prevId = previous?.valueOrNull?.id;
+      final nextId = next.valueOrNull?.id;
+      if (next is AsyncData<UserModel?> && prevId != nextId) {
+        _initData();
+      }
+    });
+
     final displayStreak = _streakDays;
 
     final trustedNow = _currentTrustedNowUtc();

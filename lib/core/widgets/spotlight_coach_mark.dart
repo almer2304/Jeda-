@@ -4,17 +4,23 @@ import '../theme/jeda_radii.dart';
 import '../theme/jeda_typography.dart';
 
 /// Lightweight, pure-Flutter contextual spotlight coach-mark (no external dependencies).
-/// Highlights a target widget identified by [targetKey] with a soft glowing ring and
-/// an animated bouncing arrow pointing toward it. Tapping the highlighted target
-/// dismisses the overlay and invokes [onTargetTap].
+/// Uses a real modal dialog route ([showGeneralDialog]) so Android Back button and
+/// outside taps ALWAYS dismiss it cleanly and it can never freeze or orphan on top of
+/// other tabs/routes.
 class SpotlightCoachMark {
   SpotlightCoachMark._();
 
-  static OverlayEntry? _activeEntry;
+  static bool _isShowing = false;
+  static BuildContext? _dialogContext;
 
   static void dismiss() {
-    _activeEntry?.remove();
-    _activeEntry = null;
+    if (!_isShowing) return;
+    final ctx = _dialogContext;
+    _isShowing = false;
+    _dialogContext = null;
+    if (ctx != null && ctx.mounted) {
+      Navigator.of(ctx, rootNavigator: true).maybePop();
+    }
   }
 
   static void show({
@@ -25,7 +31,9 @@ class SpotlightCoachMark {
     required VoidCallback onTargetTap,
     VoidCallback? onDismissed,
   }) {
-    dismiss();
+    if (_isShowing) return;
+    if (!context.mounted) return;
+
     // Never show on top of another pushed route (e.g. Settings, TrustedPerson, AddLock)
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return;
@@ -38,26 +46,46 @@ class SpotlightCoachMark {
     if (size.width <= 0 || size.height <= 0) return;
     final targetRect = Rect.fromLTWH(offset.dx, offset.dy, size.width, size.height);
 
-    final overlay = Overlay.of(context, rootOverlay: true);
-    late OverlayEntry entry;
-    entry = OverlayEntry(
-      builder: (_) => _SpotlightOverlayWidget(
-        targetRect: targetRect,
-        title: title,
-        subtitle: subtitle,
-        onTargetTap: () {
-          dismiss();
-          onDismissed?.call();
-          onTargetTap();
-        },
-        onDismiss: () {
-          dismiss();
-          onDismissed?.call();
-        },
-      ),
-    );
-    _activeEntry = entry;
-    overlay.insert(entry);
+    _isShowing = true;
+    bool invokeTargetOnClose = false;
+
+    showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup panduan',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 160),
+      pageBuilder: (dialogCtx, _, __) {
+        _dialogContext = dialogCtx;
+        return _SpotlightOverlayWidget(
+          targetRect: targetRect,
+          title: title,
+          subtitle: subtitle,
+          onTargetTap: () {
+            invokeTargetOnClose = true;
+            if (dialogCtx.mounted) {
+              Navigator.of(dialogCtx, rootNavigator: true).pop();
+            }
+          },
+          onDismiss: () {
+            if (dialogCtx.mounted) {
+              Navigator.of(dialogCtx, rootNavigator: true).pop();
+            }
+          },
+        );
+      },
+      transitionBuilder: (_, anim, __, child) {
+        return FadeTransition(opacity: anim, child: child);
+      },
+    ).whenComplete(() {
+      _isShowing = false;
+      _dialogContext = null;
+      onDismissed?.call();
+      if (invokeTargetOnClose) {
+        onTargetTap();
+      }
+    });
   }
 }
 
@@ -105,17 +133,18 @@ class _SpotlightOverlayWidgetState extends State<_SpotlightOverlayWidget>
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenSize = MediaQuery.of(context).size;
+    final screenWidth = screenSize.width;
     final highlightRect = widget.targetRect.inflate(6);
     final centerX = highlightRect.center.dx;
     final cardWidth = (screenWidth - 40).clamp(220.0, 300.0);
     final cardLeft = (centerX - cardWidth / 2).clamp(20.0, screenWidth - cardWidth - 20.0);
 
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: Stack(
         children: [
-          // Dimmed backdrop with hole around the target icon
+          // Dimmed backdrop with hole around the target icon — tapping anywhere dismisses
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -128,7 +157,7 @@ class _SpotlightOverlayWidgetState extends State<_SpotlightOverlayWidget>
 
           // Highlight ring + generous interactive hit area right on top of the target icon
           Positioned.fromRect(
-            rect: highlightRect.inflate(10),
+            rect: highlightRect.inflate(12),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTargetTap,
@@ -137,7 +166,7 @@ class _SpotlightOverlayWidgetState extends State<_SpotlightOverlayWidget>
                   width: highlightRect.width,
                   height: highlightRect.height,
                   decoration: BoxDecoration(
-                    color: const Color(0x01FFFFFF), // Ensures Android registers touches inside the circle
+                    color: const Color(0x01FFFFFF),
                     shape: BoxShape.circle,
                     border: Border.all(color: Colors.white, width: 2.5),
                     boxShadow: [
@@ -157,15 +186,15 @@ class _SpotlightOverlayWidgetState extends State<_SpotlightOverlayWidget>
           Positioned(
             left: (centerX - 18).clamp(8.0, screenWidth - 44.0),
             top: highlightRect.bottom + 4,
-            child: AnimatedBuilder(
-              animation: _bounceOffset,
-              builder: (context, child) {
-                return Transform.translate(
-                  offset: Offset(0, _bounceOffset.value),
-                  child: child,
-                );
-              },
-              child: IgnorePointer(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _bounceOffset,
+                builder: (context, child) {
+                  return Transform.translate(
+                    offset: Offset(0, _bounceOffset.value),
+                    child: child,
+                  );
+                },
                 child: Container(
                   width: 36,
                   height: 36,

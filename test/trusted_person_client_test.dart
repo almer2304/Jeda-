@@ -324,6 +324,7 @@ void main() {
 
       await tester.tap(find.text('Lihat'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       expect(tapped, isTrue);
       expect(find.text('Mode Komitmen Aktif'), findsNothing);
     });
