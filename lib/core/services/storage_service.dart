@@ -467,10 +467,14 @@ class StorageService {
   }
 
   PendingChange? getActivePendingChange() {
-    final raw = _statsBox.get('active_pending_change_json') as String?;
-    final parsed = PendingChange.decode(raw);
-    if (parsed == null || parsed.isTerminal) return null;
-    return parsed;
+    try {
+      final raw = _statsBox.get('active_pending_change_json') as String?;
+      final parsed = PendingChange.decode(raw);
+      if (parsed == null || parsed.isTerminal) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> savePendingChange(PendingChange change) async {

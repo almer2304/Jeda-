@@ -13,6 +13,7 @@ import '../../core/widgets/jeda_card.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_button.dart';
 import '../../core/widgets/app_icon_widget.dart';
+import '../auth/login_screen.dart';
 import '../challenges/create_challenge_screen.dart';
 import '../challenges/challenge_detail_screen.dart';
 
@@ -335,6 +336,69 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
 
   @override
   Widget build(BuildContext context) {
+    final authUser = ref.watch(authStateProvider).valueOrNull;
+    final isLoggedIn = authUser != null;
+
+    if (!isLoggedIn) {
+      return Scaffold(
+        backgroundColor: JedaColors.background,
+        appBar: AppBar(
+          title: Text(
+            'Komunitas & Tantangan',
+            style: JedaTypography.heading3.copyWith(
+              color: JedaColors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          backgroundColor: JedaColors.background,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: JedaCard(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.people_outline_rounded,
+                    size: 46,
+                    color: JedaColors.primaryDark,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Masuk atau Buat Akun Terlebih Dahulu',
+                    style: JedaTypography.heading3,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Fitur Komunitas, Tantangan bersama teman, dan Papan Peringkat memerlukan akun Jeda. Penguncian aplikasi lokal tetap bisa kamu pakai langsung di Beranda tanpa login.',
+                    style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  JedaButton(
+                    label: 'Masuk / Buat Akun',
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      ).then((_) {
+                        ref.read(authStateProvider.notifier).checkCurrentUser();
+                        _loadAllData();
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: JedaColors.background,
       appBar: AppBar(

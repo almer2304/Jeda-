@@ -12,6 +12,7 @@ import '../../core/theme/jeda_typography.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_button.dart';
 import '../../core/widgets/jeda_card.dart';
+import '../auth/login_screen.dart';
 import 'incoming_requests_screen.dart';
 
 /// Main T15c screen for managing Trusted Person relations (both as owner and as trusted person).
@@ -38,6 +39,7 @@ class _TrustedPersonScreenState extends ConsumerState<TrustedPersonScreen> {
   int _pendingIncomingCount = 0;
   String? _currentUserId;
   bool _loading = true;
+  bool _isLoggedIn = true;
   bool _busy = false;
   String? _error;
 
@@ -64,6 +66,18 @@ class _TrustedPersonScreenState extends ConsumerState<TrustedPersonScreen> {
     try {
       final storage = ref.read(storageServiceProvider);
       final nativeBridge = ref.read(nativeBridgeServiceProvider);
+
+      final loggedIn = await _api.isLoggedIn();
+      if (!loggedIn) {
+        if (mounted) {
+          setState(() {
+            _isLoggedIn = false;
+            _loading = false;
+          });
+        }
+        return;
+      }
+      _isLoggedIn = true;
 
       if (_currentUserId == null) {
         final me = await _api.getMe();
@@ -337,7 +351,47 @@ class _TrustedPersonScreenState extends ConsumerState<TrustedPersonScreen> {
       appBar: AppBar(
         title: const Text('Orang Terpercaya', style: JedaTypography.heading3),
       ),
-      body: RefreshIndicator(
+      body: !_isLoggedIn
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: JedaCard(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.verified_user_outlined,
+                        size: 46,
+                        color: JedaColors.primaryDark,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Masuk atau Buat Akun Terlebih Dahulu',
+                        style: JedaTypography.heading3,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Untuk mengundang Orang Terpercaya, mengaktifkan Mode Komitmen, atau menerima undangan dari teman, kamu perlu masuk atau membuat akun Jeda terlebih dahulu.',
+                        style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      JedaButton(
+                        label: 'Masuk / Buat Akun',
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const LoginScreen()),
+                          ).then((_) => _load());
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : RefreshIndicator(
         onRefresh: _load,
         child: _loading
             ? const Center(child: CircularProgressIndicator())

@@ -177,9 +177,11 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   int _streakDays = 0;
   int _incomingTrustedRequestsCount = 0;
   bool _isCommitmentMode = false;
+  List<TrustedRelation> _asTrustedRelations = const [];
   UnlockRequestModel? _latestActiveRequest;
   PendingChange? _activePendingChange;
   final GlobalKey _modeIconKey = GlobalKey();
+  final GlobalKey _guardianBadgeKey = GlobalKey();
   final GlobalKey _requestStatusIconKey = GlobalKey();
   final Set<String> _shownCoachMarksSession = {};
   String? _downtimeBannerMessage;
@@ -252,10 +254,14 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       // Immediately reflect cached Mode Komitmen & coach-mark on Frame 1 when returning to Beranda
       final storage = ref.read(storageServiceProvider);
       final cachedCommitment = storage.isCommitmentMode();
+      final cachedAsTrusted = storage.getCachedTrustedMe()?.asTrusted ?? const [];
       final cachedPending = storage.getActivePendingChange();
-      if (cachedCommitment != _isCommitmentMode || cachedPending?.id != _activePendingChange?.id) {
+      if (cachedCommitment != _isCommitmentMode ||
+          cachedAsTrusted.length != _asTrustedRelations.length ||
+          cachedPending?.id != _activePendingChange?.id) {
         setState(() {
           _isCommitmentMode = cachedCommitment;
+          _asTrustedRelations = cachedAsTrusted;
           _activePendingChange = cachedPending;
         });
       }
@@ -284,6 +290,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     _hoursSaved = storage.getTotalHoursSavedSync();
     _streakDays = storage.getStreakDaysSync();
     _isCommitmentMode = storage.isCommitmentMode();
+    _asTrustedRelations = storage.getCachedTrustedMe()?.asTrusted ?? const [];
     _activePendingChange = storage.getActivePendingChange();
     // Trigger coach-mark immediately from cached state (zero network delay)
     _maybeShowStatusCoachMark(storage);
@@ -578,6 +585,23 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
           subtitle: 'Ketuk ikon ini untuk melihat status mode saat ini dan menu Orang Terpercaya.',
           onTargetTap: _showModeInfoSheet,
         );
+        return;
+      }
+
+      final activeGuarded = _asTrustedRelations.where((r) => r.isCommitmentActive).toList();
+      if (activeGuarded.isNotEmpty &&
+          !_shownCoachMarksSession.contains('guardian_badge_v1') &&
+          !storage.hasSeenCoachMark('guardian_badge_v1')) {
+        final names = activeGuarded.map((r) => r.displayLabel).join(', ');
+        _shownCoachMarksSession.add('guardian_badge_v1');
+        storage.markCoachMarkSeen('guardian_badge_v1');
+        SpotlightCoachMark.show(
+          context: context,
+          targetKey: _guardianBadgeKey,
+          title: 'Kamu Orang Terpercaya',
+          subtitle: 'Kamu menjadi orang terpercaya bagi $names. Ketuk badge ini untuk melihat detailnya.',
+          onTargetTap: _showGuardianInfoSheet,
+        );
       }
     });
   }
@@ -630,6 +654,137 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
               const SizedBox(height: 12),
               JedaButton(
                 label: 'Buka Pengaturan Orang Terpercaya',
+                variant: _incomingTrustedRequestsCount > 0
+                    ? JedaButtonVariant.secondary
+                    : JedaButtonVariant.primary,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const TrustedPersonScreen()),
+                  ).then((_) => _initData());
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showGuardianInfoSheet() async {
+    final activeGuarded = _asTrustedRelations.where((r) => r.isCommitmentActive).toList();
+    final pendingInvites = _asTrustedRelations.where((r) => r.status == 'invited').toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: JedaColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: JedaRadii.sheetTop),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F766E).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.handshake_rounded,
+                      color: Color(0xFF0F766E),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Peran Orang Terpercaya',
+                      style: JedaTypography.heading3,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (activeGuarded.isNotEmpty) ...[
+                Text(
+                  'Kamu adalah Orang Terpercaya bagi:',
+                  style: JedaTypography.labelBold.copyWith(color: JedaColors.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                ...activeGuarded.map(
+                  (rel) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: JedaColors.background,
+                        borderRadius: JedaRadii.borderR12,
+                        border: Border.all(color: JedaColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.person_rounded, size: 18, color: Color(0xFF0F766E)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(rel.displayLabel, style: JedaTypography.labelBold),
+                                if (rel.counterpartyUsername != null)
+                                  Text(
+                                    '@${rel.counterpartyUsername}',
+                                    style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          JedaBadge(
+                            label: rel.status == 'pending_removal' ? 'Masa tunggu 72j' : 'Aktif',
+                            variant: rel.status == 'pending_removal'
+                                ? JedaBadgeVariant.warning
+                                : JedaBadgeVariant.success,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (pendingInvites.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Undangan menunggu jawaban (${pendingInvites.length}): '
+                  '${pendingInvites.map((r) => r.displayLabel).join(', ')}',
+                  style: JedaTypography.caption.copyWith(color: JedaColors.warning),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                'Kamu dapat menyetujui atau menolak permintaan izin buka sementara dan pelonggaran aturan dari mereka melalui Inbox atau menu Orang Terpercaya.',
+                style: JedaTypography.caption.copyWith(color: JedaColors.textSecondary),
+              ),
+              if (_incomingTrustedRequestsCount > 0) ...[
+                const SizedBox(height: 14),
+                JedaButton(
+                  label: 'Lihat $_incomingTrustedRequestsCount Permintaan Masuk',
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const IncomingRequestsScreen()),
+                    ).then((_) => _initData());
+                  },
+                ),
+              ],
+              const SizedBox(height: 10),
+              JedaButton(
+                label: 'Buka Menu Orang Terpercaya',
                 variant: _incomingTrustedRequestsCount > 0
                     ? JedaButtonVariant.secondary
                     : JedaButtonVariant.primary,
@@ -743,10 +898,13 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       final modeState = await storage.saveCachedTrustedMe(snap);
       await nativeBridge.setCommitmentMode(modeState.isCommitmentMode);
 
-      // Reflect Mode Komitmen immediately without waiting for secondary request calls
-      if (mounted && _isCommitmentMode != modeState.isCommitmentMode) {
+      // Reflect Mode Komitmen & Orang Terpercaya badge immediately without waiting for secondary request calls
+      if (mounted &&
+          (_isCommitmentMode != modeState.isCommitmentMode ||
+              _asTrustedRelations.length != snap.asTrusted.length)) {
         setState(() {
           _isCommitmentMode = modeState.isCommitmentMode;
+          _asTrustedRelations = snap.asTrusted;
         });
         _maybeShowStatusCoachMark(storage);
       }
@@ -789,6 +947,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       if (mounted) {
         setState(() {
           _isCommitmentMode = modeState.isCommitmentMode;
+          _asTrustedRelations = snap.asTrusted;
           _incomingTrustedRequestsCount = incomingPending;
           _latestActiveRequest = latestActiveReq;
           _activePendingChange = storage.getActivePendingChange();
@@ -1915,6 +2074,62 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
                 ),
               ),
             ),
+            if (_asTrustedRelations.any((r) => r.isCommitmentActive || r.status == 'invited')) ...[
+              const SizedBox(width: 4),
+              InkWell(
+                key: _guardianBadgeKey,
+                borderRadius: BorderRadius.circular(16),
+                onTap: _showGuardianInfoSheet,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F766E).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: const Color(0xFF0F766E).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.handshake_rounded,
+                        size: 14,
+                        color: Color(0xFF0F766E),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        () {
+                          final active = _asTrustedRelations.where((r) => r.isCommitmentActive).toList();
+                          if (active.length == 1) {
+                            final name = active.first.displayLabel;
+                            return name.length > 10 ? '${name.substring(0, 10)}…' : name;
+                          }
+                          if (active.length > 1) return 'Penjaga (${active.length})';
+                          return 'Undangan';
+                        }(),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                      if (_incomingTrustedRequestsCount > 0) ...[
+                        const SizedBox(width: 4),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: JedaColors.warning,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
             if (_latestActiveRequest != null ||
                 _activePendingChange?.status == PendingChangeStatus.awaitingApproval) ...[
               const SizedBox(width: 2),
