@@ -8,6 +8,7 @@ import '../../core/models/lock_entry.dart';
 import '../../core/models/pending_change.dart';
 import '../../core/models/quota_entry.dart';
 import '../../core/models/trusted_models.dart';
+import '../../core/widgets/in_app_notification_banner.dart';
 import '../../core/widgets/spotlight_coach_mark.dart';
 import '../../core/policy/policy_constants.dart';
 import '../../core/policy/rule_change_gate.dart';
@@ -202,6 +203,8 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadLocalDataSync();
+    // Initialize FCM listener on Frame 0 so foreground pushes arrive immediately without delay
+    FcmService.instance.initialize();
     _initData();
     _pushEventSub = FcmService.instance.events.listen(_handleNeutralPushEvent);
     
@@ -533,17 +536,14 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
       _openPushDestination(event);
       return;
     }
-    // Foreground push: show neutral in-app banner that routes directly to the exact destination
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(event.body),
-        backgroundColor: JedaColors.primaryDark,
-        action: SnackBarAction(
-          label: 'Lihat',
-          textColor: Colors.white,
-          onPressed: () => _openPushDestination(event),
-        ),
-      ),
+    // Foreground push: show auto-dismissing top floating banner (immune to Android Accessibility SnackBar hang)
+    InAppNotificationBanner.show(
+      context: context,
+      title: event.title,
+      body: event.body,
+      actionLabel: 'Lihat',
+      duration: const Duration(seconds: 4),
+      onTap: () => _openPushDestination(event),
     );
     _initData();
     ref.read(inboxProvider.notifier).refresh(silent: true);

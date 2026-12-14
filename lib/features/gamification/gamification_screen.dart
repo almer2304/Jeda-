@@ -13,6 +13,7 @@ import '../../core/widgets/jeda_card.dart';
 import '../../core/widgets/jeda_badge.dart';
 import '../../core/widgets/jeda_button.dart';
 import '../../core/widgets/app_icon_widget.dart';
+import '../../core/widgets/in_app_notification_banner.dart';
 import '../auth/login_screen.dart';
 import '../challenges/create_challenge_screen.dart';
 import '../challenges/challenge_detail_screen.dart';
@@ -175,9 +176,20 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
           _isLoading = false;
         });
 
-        // Trigger WhatsApp style popup banner for new notifications
+        // Trigger auto-dismissing top banner ONLY for fresh notifications (< 2 minutes old)
         if (newNotifs.isNotEmpty && silent) {
-          _showWhatsAppStyleNotification(newNotifs.first);
+          final latest = newNotifs.first;
+          final age = DateTime.now().difference(latest.createdAt);
+          if (age.inMinutes < 2) {
+            InAppNotificationBanner.show(
+              context: context,
+              title: latest.title,
+              body: latest.body,
+              actionLabel: 'Lihat',
+              duration: const Duration(seconds: 4),
+              onTap: _showNotificationsSheet,
+            );
+          }
         }
       }
     } catch (_) {
@@ -1895,87 +1907,8 @@ class _GamificationScreenState extends ConsumerState<GamificationScreen> with Si
   }
 
   // =========================================================================
-  // WHATSAPP STYLE IN-APP NOTIFICATION BANNER & MODAL
+  // IN-APP NOTIFICATION MODAL
   // =========================================================================
-  void _showWhatsAppStyleNotification(NotificationItemModel item) {
-    if (!mounted) return;
-
-    final isGlobal = item.type == 'challenge_global';
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        backgroundColor: const Color(0xFF075E54), // WhatsApp Dark Green
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        duration: const Duration(seconds: 6),
-        content: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: const BoxDecoration(
-                color: Color(0xFF25D366), // WhatsApp Light Green
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    item.body,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        action: isGlobal
-            ? SnackBarAction(
-                label: 'Lihat Lainnya',
-                textColor: const Color(0xFF25D366),
-                onPressed: () {
-                  // Switch to Challenges tab
-                  _tabController.animateTo(2);
-                },
-              )
-            : SnackBarAction(
-                label: 'Buka',
-                textColor: Colors.white,
-                onPressed: () {
-                  if (item.type == 'follow' || item.type == 'follow_back') {
-                    final uid = item.data['userId']?.toString();
-                    if (uid != null) _showUserProfileModal(uid);
-                  } else {
-                    _tabController.animateTo(2);
-                  }
-                },
-              ),
-      ),
-    );
-  }
-
   void _showNotificationsSheet() {
     showModalBottomSheet(
       context: context,
