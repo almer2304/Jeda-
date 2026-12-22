@@ -129,7 +129,6 @@ class OverlayManager private constructor(context: Context) {
         val isQuota = ruleInfo?.optBoolean("isQuota", false) ?: false
         val isScheduled = ruleInfo?.optBoolean("isScheduled", false) ?: false
         val isChallenge = ruleInfo?.optBoolean("isChallenge", false) ?: false
-        val isDemo = ruleInfo?.optBoolean("isDemo", false) ?: false
         val isDetox = !isQuota && !isScheduled
         val lockId = ruleInfo?.optString("quotaId")?.takeIf { it.isNotEmpty() }
             ?: ruleInfo?.optString("intervalId")?.takeIf { it.isNotEmpty() }
@@ -159,6 +158,161 @@ class OverlayManager private constructor(context: Context) {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor("#F5F0E8"))
+            }
+
+            val isProtectedSystemPkg = StrictModeGuard
+                .getProtectedSystemPackages(appContext)
+                .contains(packageName)
+            val isCommitmentMode = BlockRulesManager.getSafePrefs(appContext)
+                ?.getBoolean("is_commitment_mode", false) ?: false
+
+            if (isProtectedSystemPkg) {
+                val noticeEmoji = TextView(appContext).apply {
+                    text = if (isCommitmentMode) "🛡️" else "🔒"
+                    textSize = 56f
+                    gravity = Gravity.CENTER
+                }
+
+                val noticeTitle = TextView(appContext).apply {
+                    text = if (isCommitmentMode)
+                        "Jeda Dilindungi Mode Komitmen"
+                    else
+                        "Pengaturan & Penghapusan Ditahan"
+                    textSize = 20f
+                    setTextColor(Color.parseColor("#2D2D2D"))
+                    paint.isFakeBoldText = true
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    setPadding(40, 24, 40, 12)
+                }
+
+                val noticeBanner = LinearLayout(appContext).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(Color.parseColor("#FCEAD9"))
+                    setPadding(40, 28, 40, 28)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(64, 8, 64, 24)
+                    }
+                    addView(TextView(appContext).apply {
+                        text = if (isCommitmentMode) "PEMBERITAHUAN" else "KUNCI KETAT AKTIF"
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#8C4A1F"))
+                        paint.isFakeBoldText = true
+                        gravity = Gravity.CENTER
+                        textAlignment = View.TEXT_ALIGNMENT_CENTER
+                        setPadding(0, 0, 0, 8)
+                    })
+                    addView(TextView(appContext).apply {
+                        text = if (isCommitmentMode)
+                            "Anda sedang berada di Mode Komitmen. Anda tidak dapat menghapus atau menonaktifkan Jeda secara langsung. Jika ingin menghapus Jeda, harus melalui persetujuan Orang Terpercaya."
+                        else
+                            "Detoks Penuh (Kunci Ketat) sedang berlangsung. Selesaikan sesi fokus terlebih dahulu sebelum membuka Pengaturan atau menghapus aplikasi."
+                        textSize = 14f
+                        setTextColor(Color.parseColor("#2D2D2D"))
+                        gravity = Gravity.CENTER
+                        textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    })
+                }
+
+                val systemBtnContainer = LinearLayout(appContext).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(64, 0, 64, 0)
+                    }
+                }
+
+                val systemBackButton = Button(appContext).apply {
+                    text = "Kembali ke Beranda"
+                    setBackgroundColor(Color.parseColor("#87A878"))
+                    setTextColor(Color.WHITE)
+                    setOnClickListener {
+                        notifyHomeClicked()
+                        UsageStatsHelper.resetCache()
+                        val sentHome = JedaAccessibilityService.sendUserToHome()
+                        if (!sentHome) {
+                            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_HOME)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                            }
+                            appContext.startActivity(homeIntent)
+                        }
+                        pendingHomeHideRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val hideRunnable = Runnable {
+                            hideOverlayInternal()
+                            pendingHomeHideRunnable = null
+                        }
+                        pendingHomeHideRunnable = hideRunnable
+                        mainHandler.postDelayed(hideRunnable, 350)
+                    }
+                }
+                systemBtnContainer.addView(systemBackButton)
+
+                if (isCommitmentMode) {
+                    val requestUninstallBtn = Button(appContext).apply {
+                        text = "Minta Persetujuan Orang Terpercaya"
+                        setBackgroundColor(Color.parseColor("#EAE3D5"))
+                        setTextColor(Color.parseColor("#2D2D2D"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            setMargins(0, 14, 0, 0)
+                        }
+                        setOnClickListener {
+                            val launchIntent = Intent(appContext, UnlockRequestActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                                )
+                                putExtra(UnlockRequestActivity.EXTRA_PACKAGE_NAME, appContext.packageName)
+                                putExtra(UnlockRequestActivity.EXTRA_APP_LABEL, "Hapus Aplikasi Jeda")
+                                putExtra(UnlockRequestActivity.EXTRA_LOCK_ID, "uninstall_jeda")
+                                putExtra(UnlockRequestActivity.EXTRA_RESTRICTION_KIND, "uninstall_jeda")
+                                putExtra(UnlockRequestActivity.EXTRA_IS_CHALLENGE, false)
+                                putExtra(UnlockRequestActivity.EXTRA_IS_COMMITMENT, true)
+                                putExtra(
+                                    UnlockRequestActivity.EXTRA_LAUNCH_ELAPSED_MS,
+                                    SystemClock.elapsedRealtime()
+                                )
+                            }
+                            hideOverlayInternal()
+                            appContext.startActivity(launchIntent)
+                        }
+                    }
+                    systemBtnContainer.addView(requestUninstallBtn)
+                }
+
+                rootLayout.addView(noticeEmoji)
+                rootLayout.addView(noticeTitle)
+                rootLayout.addView(noticeBanner)
+                rootLayout.addView(systemBtnContainer)
+
+                rootLayout.viewTreeObserver.addOnWindowAttachListener(object : ViewTreeObserver.OnWindowAttachListener {
+                    override fun onWindowAttached() {
+                        isOverlayShowing = true
+                    }
+                    override fun onWindowDetached() {
+                        isOverlayShowing = false
+                        overlayView = null
+                        countDownTimer?.cancel()
+                        countDownTimer = null
+                    }
+                })
+
+                overlayView = rootLayout
+                windowManager.addView(overlayView, windowLayoutParams)
+                isOverlayShowing = true
+                lastOverlayShownTime = System.currentTimeMillis()
+                return
             }
 
             var appIconView: View? = null
@@ -319,10 +473,8 @@ class OverlayManager private constructor(context: Context) {
             btnContainer.addView(backButton)
 
             // T14b + T15c unified button — enabled for Schedule, Quota, AND Detox Penuh (disabled only for challenge locks)
-            val isCommitmentMode = BlockRulesManager.getSafePrefs(appContext)
-                ?.getBoolean("is_commitment_mode", false) ?: false
             if (!isChallenge) {
-                val requiresTrustedApproval = isCommitmentMode && !isDemo
+                val requiresTrustedApproval = isCommitmentMode
                 if (requiresTrustedApproval || remainingPasses > 0) {
                     if (requiresTrustedApproval) {
                         val approvalHint = TextView(appContext).apply {
@@ -362,7 +514,6 @@ class OverlayManager private constructor(context: Context) {
                                     UnlockRequestActivity.EXTRA_RESTRICTION_KIND,
                                     if (isQuota) "quota" else if (isDetox) "detox" else "schedule"
                                 )
-                                putExtra(UnlockRequestActivity.EXTRA_IS_DEMO, isDemo)
                                 putExtra(UnlockRequestActivity.EXTRA_IS_CHALLENGE, isChallenge)
                                 putExtra(UnlockRequestActivity.EXTRA_IS_COMMITMENT, isCommitmentMode)
                                 putExtra(
@@ -452,20 +603,19 @@ class OverlayManager private constructor(context: Context) {
     }
 
     /**
-     * Shows a calm, non-blocking 20-minute (30s in Demo) Mindful Session Reminder overlay
+     * Shows a calm, non-blocking 20-minute Mindful Session Reminder overlay
      * when the user is using a Jadwal Harian or Kuota Harian app during free time.
      */
     fun showSessionReminderOverlay(
         packageName: String,
         durationLabel: String,
-        isDemoMode: Boolean,
         onCloseApp: () -> Unit
     ) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            showSessionReminderInternal(packageName, durationLabel, isDemoMode, onCloseApp)
+            showSessionReminderInternal(packageName, durationLabel, onCloseApp)
         } else {
             mainHandler.post {
-                showSessionReminderInternal(packageName, durationLabel, isDemoMode, onCloseApp)
+                showSessionReminderInternal(packageName, durationLabel, onCloseApp)
             }
         }
     }
@@ -473,7 +623,6 @@ class OverlayManager private constructor(context: Context) {
     private fun showSessionReminderInternal(
         packageName: String,
         durationLabel: String,
-        isDemoMode: Boolean,
         onCloseApp: () -> Unit
     ) {
         if (isOverlayShowing || !isPermissionGranted()) return
@@ -540,7 +689,7 @@ class OverlayManager private constructor(context: Context) {
                 cornerRadius = 12f * density
             }
             val badge = TextView(appContext).apply {
-                text = if (isDemoMode) "Pengingat Jeda • Mode Demo" else "Pengingat Jeda"
+                text = "Pengingat Jeda"
                 setTextColor(Color.parseColor("#2F5A38"))
                 textSize = 12f
                 background = badgeBg

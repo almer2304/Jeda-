@@ -195,7 +195,9 @@ class _IncomingRequestsScreenState extends ConsumerState<IncomingRequestsScreen>
                                 Text(
                                   req.kind == 'loosen_rule'
                                       ? 'Pelonggaran aturan • ${req.appLabel}'
-                                      : 'Izin buka ${req.requestedMinutes} menit • ${req.appLabel}',
+                                      : req.kind == 'uninstall_jeda'
+                                          ? 'Izin hapus Jeda • ${req.appLabel}'
+                                          : 'Izin buka ${req.requestedMinutes} menit • ${req.appLabel}',
                                   style: JedaTypography.labelBold.copyWith(color: JedaColors.primaryDark),
                                 ),
                                 if (req.changeSummary != null && req.changeSummary!.isNotEmpty) ...[

@@ -31,6 +31,7 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
   Timer? _breathTimer;
 
   bool _loading = true;
+  bool _isUninstallRequest = false;
   String _packageName = '';
   String _appLabel = 'Aplikasi';
   String _lockId = '';
@@ -64,7 +65,6 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
       final label = (ctx['appLabel'] as String?) ?? pkg;
       final lockId = (ctx['lockId'] as String?) ?? pkg;
       final kindStr = (ctx['restrictionKind'] as String?) ?? 'schedule';
-      final isDemo = (ctx['isDemo'] as bool?) ?? false;
       final isChallenge = (ctx['isChallenge'] as bool?) ?? false;
       final isCommitmentMode = (ctx['isCommitmentMode'] as bool?) ?? false;
       final grantedToday = (ctx['grantedPassesToday'] as num?)?.toInt() ?? 0;
@@ -74,6 +74,7 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
       final coldStartMs = (ctx['coldStartMs'] as num?)?.toInt() ?? 0;
       debugPrint('UnlockRequestScreen cold-start latency: ${coldStartMs}ms');
 
+      final isUninstall = kindStr == 'uninstall_jeda';
       final restrictionKind = kindStr == 'quota'
           ? LockRestrictionKind.quota
           : kindStr == 'detox'
@@ -81,34 +82,47 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
               : LockRestrictionKind.schedule;
 
       int? minutesSinceLastEnded;
-      if (lastPassEndedUtc > 0 && trustedNowMs >= lastPassEndedUtc) {
+      if (!isUninstall && lastPassEndedUtc > 0 && trustedNowMs >= lastPassEndedUtc) {
         minutesSinceLastEnded = (trustedNowMs - lastPassEndedUtc) ~/ 60000;
       }
 
       // Load previous written intents today from local SQLite
       List<String> prevIntents = const [];
-      try {
-        final db = await UnlockAttemptsDb.open();
-        final nowLocal = DateTime.fromMillisecondsSinceEpoch(trustedNowMs, isUtc: true).toLocal();
-        final startOfDayUtc = DateTime(nowLocal.year, nowLocal.month, nowLocal.day).toUtc().millisecondsSinceEpoch;
-        final endOfDayUtc = startOfDayUtc + const Duration(days: 1).inMilliseconds;
-        prevIntents = await db.getPreviousIntentsInRange(startOfDayUtc, endOfDayUtc);
-        await db.close();
-      } catch (e) {
-        debugPrint('Failed loading previous intents from SQLite: $e');
+      if (!isUninstall) {
+        try {
+          final db = await UnlockAttemptsDb.open();
+          final nowLocal = DateTime.fromMillisecondsSinceEpoch(trustedNowMs, isUtc: true).toLocal();
+          final startOfDayUtc = DateTime(nowLocal.year, nowLocal.month, nowLocal.day).toUtc().millisecondsSinceEpoch;
+          final endOfDayUtc = startOfDayUtc + const Duration(days: 1).inMilliseconds;
+          prevIntents = await db.getPreviousIntentsInRange(startOfDayUtc, endOfDayUtc);
+          await db.close();
+        } catch (e) {
+          debugPrint('Failed loading previous intents from SQLite: $e');
+        }
       }
 
-      final step = FrictionLadder.ladderFor(
-        attemptNoToday: grantedToday + 1,
-        mode: isCommitmentMode ? EnforcementMode.komitmen : EnforcementMode.mandiri,
-        restrictionKind: restrictionKind,
-        isChallengeLinked: isChallenge,
-        isDemo: isDemo,
-        minutesSinceLastPassEnded: minutesSinceLastEnded,
-      );
+      final step = isUninstall
+          ? const LadderStep(
+              ladderLevel: 1,
+              attemptNoToday: 1,
+              durationMinutes: PolicyConstants.passDurationMinutes,
+              pauseSeconds: 0,
+              showPreviousIntent: false,
+              warnStreakBreak: false,
+              blocked: false,
+              requiresApproval: true,
+            )
+          : FrictionLadder.ladderFor(
+              attemptNoToday: grantedToday + 1,
+              mode: isCommitmentMode ? EnforcementMode.komitmen : EnforcementMode.mandiri,
+              restrictionKind: restrictionKind,
+              isChallengeLinked: isChallenge,
+              minutesSinceLastPassEnded: minutesSinceLastEnded,
+            );
 
       if (!mounted) return;
       setState(() {
+        _isUninstallRequest = isUninstall;
         _packageName = pkg;
         _appLabel = label;
         _lockId = lockId;
@@ -211,18 +225,20 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
     });
 
     if (step.requiresApproval) {
-      // T15c Mode Komitmen (4th+ pass): send temp_pass approval request to trusted person
+      // T15c Mode Komitmen: send temp_pass or uninstall_jeda approval request to trusted person
       try {
         final api = ApiService();
         final req = await api.createUnlockRequest(
-          kind: 'temp_pass',
+          kind: _isUninstallRequest ? 'uninstall_jeda' : 'temp_pass',
           appLabel: _appLabel,
           reason: _intentController.text.trim(),
         );
-        await _recordAttempt(
-          UnlockAttemptOutcome.approvalRequested,
-          grantedMinutes: 0,
-        );
+        if (!_isUninstallRequest) {
+          await _recordAttempt(
+            UnlockAttemptOutcome.approvalRequested,
+            grantedMinutes: 0,
+          );
+        }
         if (!mounted) return;
         setState(() => _submitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -238,15 +254,21 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
               initialRequest: req,
               apiOverride: api,
               onConsumed: (result) async {
-                await _recordAttempt(
-                  UnlockAttemptOutcome.passGranted,
-                  grantedMinutes: result.requestedMinutes,
-                );
-                await _channel.invokeMethod('grantTemporaryPass', {
-                  'packageName': _packageName,
-                  'intentText': _intentController.text.trim(),
-                  'durationMinutes': result.requestedMinutes,
-                });
+                if (_isUninstallRequest) {
+                  await _channel.invokeMethod('grantUninstallApproval', {
+                    'durationMinutes': result.requestedMinutes,
+                  });
+                } else {
+                  await _recordAttempt(
+                    UnlockAttemptOutcome.passGranted,
+                    grantedMinutes: result.requestedMinutes,
+                  );
+                  await _channel.invokeMethod('grantTemporaryPass', {
+                    'packageName': _packageName,
+                    'intentText': _intentController.text.trim(),
+                    'durationMinutes': result.requestedMinutes,
+                  });
+                }
               },
             ),
           ),
@@ -379,7 +401,27 @@ class _UnlockRequestScreenState extends State<UnlockRequestScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Minta Izin Buka — $_appLabel', style: JedaTypography.heading2),
+        Text(
+          _isUninstallRequest
+              ? 'Minta Izin Hapus Jeda'
+              : 'Minta Izin Buka — $_appLabel',
+          style: JedaTypography.heading2,
+        ),
+        if (_isUninstallRequest) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: const BoxDecoration(
+              color: Color(0xFFFCEAD9),
+              borderRadius: JedaRadii.borderR12,
+            ),
+            child: Text(
+              'Pemberitahuan: Saat sedang berada di Mode Komitmen, Anda tidak dapat menghapus Jeda secara langsung tanpa persetujuan Orang Terpercaya.',
+              style: JedaTypography.body.copyWith(color: const Color(0xFF5A3114)),
+            ),
+          ),
+        ],
         const SizedBox(height: 6),
         Text(
           'Izin ke-${step.attemptNoToday} dari ${PolicyConstants.maxPassesPerDay} hari ini • Durasi ${step.durationMinutes} menit (tanpa perpanjangan)',

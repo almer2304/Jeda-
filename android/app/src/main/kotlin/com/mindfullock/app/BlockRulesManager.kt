@@ -14,7 +14,6 @@ import java.util.Calendar
 object BlockRulesManager {
     private const val PREFS_NAME = "JedaNativePrefs"
     private const val KEY_BLOCKED_RULES = "blocked_rules_json"
-    private const val KEY_DEMO_MODE = "demo_mode_enabled"
     private const val KEY_SESSION_REMINDER_ENABLED = "session_reminder_enabled"
 
     private val blockedRules = mutableListOf<JSONObject>()
@@ -106,23 +105,6 @@ object BlockRulesManager {
         }
 
         return ceJson ?: dpJson
-    }
-
-    fun saveDemoModeEnabled(context: Context, enabled: Boolean) {
-        try {
-            getCredentialPrefsOrNull(context)?.edit()?.putBoolean(KEY_DEMO_MODE, enabled)?.commit()
-        } catch (_: Exception) {}
-        try {
-            getDeviceProtectedPrefs(context)?.edit()?.putBoolean(KEY_DEMO_MODE, enabled)?.commit()
-        } catch (_: Exception) {}
-    }
-
-    fun isDemoModeEnabled(context: Context): Boolean {
-        val cePrefs = getCredentialPrefsOrNull(context)
-        val dpPrefs = getDeviceProtectedPrefs(context)
-        val ceVal = try { cePrefs?.getBoolean(KEY_DEMO_MODE, false) } catch (_: Exception) { null }
-        val dpVal = try { dpPrefs?.getBoolean(KEY_DEMO_MODE, false) } catch (_: Exception) { null }
-        return (ceVal == true) || (dpVal == true)
     }
 
     fun saveSessionReminderEnabled(context: Context, enabled: Boolean) {
@@ -329,15 +311,8 @@ object BlockRulesManager {
     }
 
     @Synchronized
-    fun hasNonDemoRules(): Boolean {
-        return blockedRules.any { !it.optBoolean("isDemo", false) }
-    }
-
-    @Synchronized
     fun hasStrictLockActive(): Boolean {
         for (rule in blockedRules) {
-            // Strict mode applies ONLY when a real (non-demo) direct lock (detox penuh) is currently active
-            if (rule.optBoolean("isDemo", false)) continue
             if (!rule.optBoolean("isQuota", false) && !rule.optBoolean("isScheduled", false)) {
                 if (checkRuleBlocked(rule)) return true
             }

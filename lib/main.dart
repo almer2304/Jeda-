@@ -8,6 +8,7 @@ import 'core/theme/jeda_theme.dart';
 import 'core/theme/jeda_colors.dart';
 import 'core/theme/jeda_typography.dart';
 import 'core/services/storage_service.dart';
+import 'features/onboarding/feature_walkthrough_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/lock_manager/unlock_request_screen.dart';
 
@@ -90,8 +91,12 @@ class JedaApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: JedaTheme.lightTheme,
       // Strict route isolation: UnlockRequestActivity ONLY renders UnlockRequestScreen (no path to Dashboard/Edit)
-      // First-time users go directly to Beranda; login-required tabs/features prompt sign-in on demand.
-      home: isUnlockRoute ? const UnlockRequestScreen() : const DashboardScreen(),
+      // First-time users see FeatureWalkthroughScreen -> PermissionOnboardingScreen -> DashboardScreen.
+      home: isUnlockRoute
+          ? const UnlockRequestScreen()
+          : (storageService.isOnboardingDone()
+              ? const DashboardScreen()
+              : const FeatureWalkthroughScreen()),
     );
   }
 }

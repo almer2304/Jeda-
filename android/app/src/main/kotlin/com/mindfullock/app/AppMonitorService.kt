@@ -180,7 +180,9 @@ class AppMonitorService : Service() {
     }
 
     private fun refreshAccessibilityScope() {
-        val extras = if (StrictModeGuard.isStrictModeActive(this)) {
+        val extras = if (StrictModeGuard.isStrictModeActive(this) ||
+            StrictModeGuard.isCommitmentModeActive(this)
+        ) {
             StrictModeGuard.getProtectedSystemPackages(this)
         } else {
             emptySet()
@@ -243,17 +245,15 @@ class AppMonitorService : Service() {
                                 BlockRulesManager.isSessionReminderEnabled(this@AppMonitorService) &&
                                 BlockRulesManager.isEligibleForSessionReminder(activePkg, this@AppMonitorService)
                             ) {
-                                val isDemo = BlockRulesManager.isDemoModeEnabled(this@AppMonitorService)
                                 val triggeredSec = sessionReminderTracker.onTick(
                                     packageName = activePkg,
                                     deltaSeconds = elapsedSec,
-                                    nowElapsedMs = nowElapsed,
-                                    isDemoMode = isDemo
+                                    nowElapsedMs = nowElapsed
                                 )
                                 if (triggeredSec != null) {
-                                    val label = SessionReminderTracker.formatDurationLabel(triggeredSec, isDemo)
+                                    val label = SessionReminderTracker.formatDurationLabel(triggeredSec)
                                     OverlayManager.getInstance(this@AppMonitorService)
-                                        .showSessionReminderOverlay(activePkg, label, isDemo) {
+                                        .showSessionReminderOverlay(activePkg, label) {
                                             sendUserToHome()
                                         }
                                 }

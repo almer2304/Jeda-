@@ -202,23 +202,6 @@ class ApiService {
     }
   }
 
-  /// One-tap demo account login for judges ('owner' or 'trusted').
-  Future<Map<String, dynamic>> loginDemo(String role) async {
-    try {
-      final res = await _dio.post(
-        ApiConstants.demoLogin,
-        data: {'role': role},
-      );
-      final data = res.data as Map<String, dynamic>;
-      if (data['token'] != null) {
-        await saveToken(data['token'].toString());
-      }
-      return data;
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
-
   Future<UserModel?> getMe() async {
     try {
       final res = await _dio.get(ApiConstants.me);

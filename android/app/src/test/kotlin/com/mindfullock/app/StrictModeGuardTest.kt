@@ -12,38 +12,24 @@ class StrictModeGuardTest {
     )
 
     @Test
-    fun strictModeActivatesOnlyForNonDemoActiveDirectLock() {
+    fun strictModeActivatesOnlyForActiveDirectLock() {
         val realDirect = StrictModePolicy.RuleSummary(
-            isDemo = false, isQuota = false, isScheduled = false, isCurrentlyBlocked = true
+            isQuota = false, isScheduled = false, isCurrentlyBlocked = true
         )
         val expiredDirect = StrictModePolicy.RuleSummary(
-            isDemo = false, isQuota = false, isScheduled = false, isCurrentlyBlocked = false
+            isQuota = false, isScheduled = false, isCurrentlyBlocked = false
         )
         val scheduled = StrictModePolicy.RuleSummary(
-            isDemo = false, isQuota = false, isScheduled = true, isCurrentlyBlocked = true
+            isQuota = false, isScheduled = true, isCurrentlyBlocked = true
         )
         val quota = StrictModePolicy.RuleSummary(
-            isDemo = false, isQuota = true, isScheduled = false, isCurrentlyBlocked = true
+            isQuota = true, isScheduled = false, isCurrentlyBlocked = true
         )
 
         assertTrue(StrictModePolicy.isStrictModeActive(listOf(realDirect)))
         assertFalse(StrictModePolicy.isStrictModeActive(listOf(expiredDirect)))
         assertFalse(StrictModePolicy.isStrictModeActive(listOf(scheduled, quota)))
         assertFalse(StrictModePolicy.isStrictModeActive(emptyList()))
-    }
-
-    @Test
-    fun demoDirectLockNeverTriggersStrictModeEvenWhenBlocked() {
-        val demoDirect = StrictModePolicy.RuleSummary(
-            isDemo = true, isQuota = false, isScheduled = false, isCurrentlyBlocked = true
-        )
-        val realDirect = StrictModePolicy.RuleSummary(
-            isDemo = false, isQuota = false, isScheduled = false, isCurrentlyBlocked = true
-        )
-
-        assertFalse(StrictModePolicy.isStrictModeActive(listOf(demoDirect)))
-        // Real lock mixed with demo lock still keeps strict mode active
-        assertTrue(StrictModePolicy.isStrictModeActive(listOf(demoDirect, realDirect)))
     }
 
     @Test

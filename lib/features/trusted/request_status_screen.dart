@@ -200,7 +200,9 @@ class _RequestStatusScreenState extends ConsumerState<RequestStatusScreen> {
                           child: Text(
                             _request.kind == 'loosen_rule'
                                 ? 'Pelonggaran Aturan'
-                                : 'Izin Buka Sementara (${_request.requestedMinutes} mnt)',
+                                : _request.kind == 'uninstall_jeda'
+                                    ? 'Izin Hapus Aplikasi Jeda'
+                                    : 'Izin Buka Sementara (${_request.requestedMinutes} mnt)',
                             style: JedaTypography.heading3,
                           ),
                         ),

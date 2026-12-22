@@ -59,6 +59,7 @@ object TemporaryPassManager {
     private const val KEY_DAILY_DAY = "daily_pass_day"
     private const val KEY_DAILY_COUNT = "daily_pass_count"
     private const val KEY_LAST_PASS_ENDED_UTC = "last_pass_ended_utc"
+    private const val KEY_UNINSTALL_ALLOWED_UNTIL_UTC = "uninstall_allowed_until_utc"
 
     private fun getPrefs(context: Context) =
         (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -103,6 +104,27 @@ object TemporaryPassManager {
         if (context == null || packageName.isEmpty()) return false
         val pass = getPassState(context, packageName)
         return TemporaryPassLogic.isPassActive(pass, nowUtc)
+    }
+
+    @Synchronized
+    fun grantUninstallApproval(
+        context: Context,
+        durationMinutes: Int = PolicyConstants.PASS_DURATION_MINUTES
+    ): Long {
+        val nowUtc = ClockGuard.trustedNowUtc(context)
+        val expiresAtUtc = nowUtc + durationMinutes * 60_000L
+        getPrefs(context).edit()
+            .putLong(KEY_UNINSTALL_ALLOWED_UNTIL_UTC, expiresAtUtc)
+            .commit()
+        return expiresAtUtc
+    }
+
+    @Synchronized
+    fun isUninstallApprovalActive(context: Context?): Boolean {
+        if (context == null) return false
+        val untilUtc = getPrefs(context).getLong(KEY_UNINSTALL_ALLOWED_UNTIL_UTC, 0L)
+        if (untilUtc <= 0L) return false
+        return ClockGuard.trustedNowUtc(context) < untilUtc
     }
 
     @Synchronized

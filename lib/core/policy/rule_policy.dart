@@ -9,7 +9,7 @@ enum RuleType { detox, schedule, quota }
 enum LoosenSeverity { small, big }
 
 enum RuleChangeAction {
-  /// Tightening, no-op, demo rule, or within 5-minute grace period -> apply immediately.
+  /// Tightening, no-op, or within 5-minute grace period -> apply immediately.
   applyImmediate,
 
   /// Loosening in Mode Mandiri -> requires written reason + pending wait (24h/72h) + confirm.
@@ -34,7 +34,6 @@ class RuleSnapshot {
   final RuleType ruleType;
   final Set<String> packageNames;
   final bool isActive;
-  final bool isDemo;
   final bool isChallengeLinked;
   final DateTime? createdAtUtc;
   final DateTime? detoxEndUtc;
@@ -46,7 +45,6 @@ class RuleSnapshot {
     required this.ruleType,
     required this.packageNames,
     this.isActive = true,
-    this.isDemo = false,
     this.isChallengeLinked = false,
     this.createdAtUtc,
     this.detoxEndUtc,
@@ -56,7 +54,6 @@ class RuleSnapshot {
 
   factory RuleSnapshot.fromLockEntry(
     LockEntry entry, {
-    required bool isDemo,
     bool isChallengeLinked = false,
   }) {
     return RuleSnapshot(
@@ -64,7 +61,6 @@ class RuleSnapshot {
       ruleType: entry.isScheduled ? RuleType.schedule : RuleType.detox,
       packageNames: {entry.packageName},
       isActive: entry.isActive,
-      isDemo: isDemo,
       isChallengeLinked: isChallengeLinked,
       createdAtUtc: entry.startTime.toUtc(),
       detoxEndUtc: entry.isScheduled ? null : entry.endTime.toUtc(),
@@ -74,7 +70,6 @@ class RuleSnapshot {
 
   factory RuleSnapshot.fromQuotaEntry(
     QuotaEntry entry, {
-    required bool isDemo,
     bool isChallengeLinked = false,
   }) {
     return RuleSnapshot(
@@ -82,7 +77,6 @@ class RuleSnapshot {
       ruleType: RuleType.quota,
       packageNames: entry.packageNames.toSet(),
       isActive: true,
-      isDemo: isDemo,
       isChallengeLinked: isChallengeLinked,
       createdAtUtc: entry.createdAt?.toUtc(),
       dailyQuotaMinutes: entry.dailyQuotaMinutes,
@@ -295,7 +289,6 @@ class RulePolicy {
     required RuleSnapshot oldRule,
     required RuleSnapshot? newRule,
     required DateTime nowUtc,
-    bool isDemoMode = false,
     bool isCommitmentMode = false,
     DateTime? activeWindowEndUtc,
     DateTime? lastApprovedLoosenUtc,
@@ -321,20 +314,9 @@ class RulePolicy {
       );
     }
 
-    // Demo locks: deleting is always immediate so evaluators are never stuck,
-    // while loosening edits go through shortened Mode Demo PendingChange (1m small / 2m big)
-    // without waiting 5-min grace or 4-day cooldown so T13 can be tested end-to-end.
-    if (oldRule.isDemo && newRule == null) {
-      return RuleChangeDecision(
-        action: RuleChangeAction.applyImmediate,
-        loosenEvaluation: loosen,
-        message: 'Aturan Mode Demo dapat dihapus langsung kapan saja.',
-      );
-    }
-
     // Grace period: changes within 5 minutes of creation apply immediately in Mode Mandiri only
     // (0-minute grace in Mode Komitmen; null createdAt on legacy QuotaEntry means no grace period)
-    if (!oldRule.isDemo && !isCommitmentMode && oldRule.createdAtUtc != null) {
+    if (!isCommitmentMode && oldRule.createdAtUtc != null) {
       final age = nowUtc.difference(oldRule.createdAtUtc!);
       if (!age.isNegative &&
           age < const Duration(minutes: PolicyConstants.gracePeriodMinutes)) {
@@ -355,8 +337,8 @@ class RulePolicy {
       );
     }
 
-    // Unified 4-day cooldown between approved/applied loosenings (non-demo only)
-    if (!oldRule.isDemo && lastApprovedLoosenUtc != null) {
+    // Unified 4-day cooldown between approved/applied loosenings
+    if (lastApprovedLoosenUtc != null) {
       const minGap = Duration(days: PolicyConstants.loosenMinDaysBetweenApproved);
       final elapsed = nowUtc.difference(lastApprovedLoosenUtc);
       if (elapsed < minGap) {
@@ -371,11 +353,7 @@ class RulePolicy {
     }
 
     final isBig = loosen.severity == LoosenSeverity.big;
-    final effectiveDemoMode = isDemoMode || oldRule.isDemo;
-    final waitDuration = PolicyConstants.loosenWaitDuration(
-      isBig: isBig,
-      isDemoMode: effectiveDemoMode,
-    );
+    final waitDuration = PolicyConstants.loosenWaitDuration(isBig: isBig);
     final candidateEffective = nowUtc.add(waitDuration);
     final effectiveAtUtc = (activeWindowEndUtc != null && activeWindowEndUtc.isAfter(candidateEffective))
         ? activeWindowEndUtc
@@ -400,8 +378,8 @@ class RulePolicy {
       effectiveAtUtc: effectiveAtUtc,
       confirmDeadlineUtc: confirmDeadlineUtc,
       message: isBig
-          ? 'Pelonggaran besar: memerlukan alasan tertulis dan masa tunggu ${isDemoMode ? "${PolicyConstants.demoLoosenBigWaitMinutes} menit (Demo)" : "${PolicyConstants.loosenBigWaitHours} jam"}.'
-          : 'Pelonggaran kecil: memerlukan alasan tertulis dan masa tunggu ${isDemoMode ? "${PolicyConstants.demoLoosenSmallWaitMinutes} menit (Demo)" : "${PolicyConstants.loosenSmallWaitHours} jam"}.',
+          ? 'Pelonggaran besar: memerlukan alasan tertulis dan masa tunggu ${PolicyConstants.loosenBigWaitHours} jam.'
+          : 'Pelonggaran kecil: memerlukan alasan tertulis dan masa tunggu ${PolicyConstants.loosenSmallWaitHours} jam.',
     );
   }
 

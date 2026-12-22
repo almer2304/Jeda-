@@ -307,15 +307,12 @@ class _AddLockScreenState extends ConsumerState<AddLockScreen> {
 
     if (_isEditMode && widget.editingLock != null) {
       final oldLock = widget.editingLock!;
-      final isDemo = storage.isDemoLock(oldLock.id);
       final oldSnap = RuleSnapshot.fromLockEntry(
         oldLock,
-        isDemo: isDemo,
         isChallengeLinked: widget.isChallengeLinked,
       );
       final newSnap = RuleSnapshot.fromLockEntry(
         entry,
-        isDemo: isDemo,
         isChallengeLinked: widget.isChallengeLinked,
       );
       final activeWindowEndUtc = !oldLock.isScheduled && !oldLock.isExpired

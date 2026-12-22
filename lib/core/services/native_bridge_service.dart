@@ -108,10 +108,6 @@ class NativeBridgeService {
     }
   }
 
-  Future<void> setDemoMode(bool enabled) async {
-    await _invokeSafe<void>('setDemoMode', arguments: {'enabled': enabled});
-  }
-
   /// Returns monotonic wall-clock UTC from native ClockGuard (falls back to local UTC if unavailable).
   Future<DateTime> getTrustedNowUtc() async {
     final millis = await _invokeSafe<int>('getTrustedNowUtc');
@@ -197,6 +193,16 @@ class NativeBridgeService {
   Future<void> setCommitmentMode(bool isCommitment) async {
     try {
       await _channel.invokeMethod('setCommitmentMode', {'isCommitment': isCommitment});
+    } on MissingPluginException {
+      // Safe fallback in unit/widget tests
+    } catch (_) {}
+  }
+
+  Future<void> grantUninstallApproval({int durationMinutes = 10}) async {
+    try {
+      await _channel.invokeMethod('grantUninstallApproval', {
+        'durationMinutes': durationMinutes,
+      });
     } on MissingPluginException {
       // Safe fallback in unit/widget tests
     } catch (_) {}

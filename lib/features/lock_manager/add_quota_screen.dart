@@ -156,9 +156,8 @@ class _AddQuotaScreenState extends ConsumerState<AddQuotaScreen> {
 
     if (_isEditMode && widget.editingQuota != null) {
       final oldQuota = widget.editingQuota!;
-      final isDemo = storage.isDemoLock(oldQuota.id);
-      final oldSnap = RuleSnapshot.fromQuotaEntry(oldQuota, isDemo: isDemo);
-      final newSnap = RuleSnapshot.fromQuotaEntry(entry, isDemo: isDemo);
+      final oldSnap = RuleSnapshot.fromQuotaEntry(oldQuota);
+      final newSnap = RuleSnapshot.fromQuotaEntry(entry);
       final canApplyNow = await RuleChangeGate.requestChange(
         context: context,
         storage: storage,

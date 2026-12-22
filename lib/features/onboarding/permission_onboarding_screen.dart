@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/services/native_bridge_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/widgets/vendor_autostart_guide_card.dart';
-import '../auth/login_screen.dart';
+import '../dashboard/dashboard_screen.dart';
 
 /// Tiered permission onboarding wizard (Level 1 Required, Level 2 Stability Optional,
 /// Level 3 Opt-in per Feature). Automatically refreshes status on app resume.
@@ -116,7 +116,7 @@ class _PermissionOnboardingScreenState
     await storage.setOnboardingDone(true);
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (context) => const LoginScreen()),
+      MaterialPageRoute(builder: (context) => const DashboardScreen()),
     );
   }
 

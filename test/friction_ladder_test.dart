@@ -61,7 +61,7 @@ void main() {
       }
     });
 
-    test('Minimum gap between passes blocks when elapsed < 10 min (unless Mode Demo)', () {
+    test('Minimum gap between passes blocks when elapsed < 10 min', () {
       final tooSoon = FrictionLadder.ladderFor(
         attemptNoToday: 2,
         mode: EnforcementMode.mandiri,
@@ -70,15 +70,6 @@ void main() {
       expect(tooSoon.blocked, isTrue);
       expect(tooSoon.waitGapRemainingMinutes, 6);
       expect(tooSoon.pauseSeconds, 0);
-
-      final demoAllowed = FrictionLadder.ladderFor(
-        attemptNoToday: 2,
-        mode: EnforcementMode.mandiri,
-        isDemo: true,
-        minutesSinceLastPassEnded: 1,
-      );
-      expect(demoAllowed.blocked, isFalse);
-      expect(demoAllowed.pauseSeconds, PolicyConstants.demoBreathPauseSeconds);
     });
 
     test('Detox penuh allows emergency pass (Komitmen via approval, Mandiri via ladder); challenge-linked always blocked', () {
@@ -107,18 +98,6 @@ void main() {
       );
       expect(challenge.blocked, isTrue);
       expect(challenge.requiresApproval, isFalse);
-    });
-
-    test('Mode Demo shortens breath pause to 3 seconds across levels 1-3', () {
-      for (final level in [1, 2, 3]) {
-        final step = FrictionLadder.ladderFor(
-          attemptNoToday: level,
-          mode: EnforcementMode.mandiri,
-          isDemo: true,
-        );
-        expect(step.blocked, isFalse);
-        expect(step.pauseSeconds, 3);
-      }
     });
 
     test('localDayKey rolls over at local midnight (WIB UTC+7), not UTC midnight', () {

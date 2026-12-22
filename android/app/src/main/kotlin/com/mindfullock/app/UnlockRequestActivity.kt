@@ -1,8 +1,10 @@
 package com.mindfullock.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -24,7 +26,6 @@ class UnlockRequestActivity : FlutterActivity() {
         const val EXTRA_APP_LABEL = "app_label"
         const val EXTRA_LOCK_ID = "lock_id"
         const val EXTRA_RESTRICTION_KIND = "restriction_kind"
-        const val EXTRA_IS_DEMO = "is_demo"
         const val EXTRA_IS_CHALLENGE = "is_challenge"
         const val EXTRA_IS_COMMITMENT = "is_commitment"
         const val EXTRA_LAUNCH_ELAPSED_MS = "launch_elapsed_ms"
@@ -55,7 +56,6 @@ class UnlockRequestActivity : FlutterActivity() {
                         val appLabel = intent?.getStringExtra(EXTRA_APP_LABEL) ?: pkg
                         val lockId = intent?.getStringExtra(EXTRA_LOCK_ID) ?: ""
                         val kind = intent?.getStringExtra(EXTRA_RESTRICTION_KIND) ?: "schedule"
-                        val isDemo = intent?.getBooleanExtra(EXTRA_IS_DEMO, false) ?: false
                         val isChallenge = intent?.getBooleanExtra(EXTRA_IS_CHALLENGE, false) ?: false
                         val isCommitment = intent?.getBooleanExtra(EXTRA_IS_COMMITMENT, false)
                             ?: (BlockRulesManager.getSafePrefs(this)?.getBoolean("is_commitment_mode", false) ?: false)
@@ -66,7 +66,6 @@ class UnlockRequestActivity : FlutterActivity() {
                                 "appLabel" to appLabel,
                                 "lockId" to lockId,
                                 "restrictionKind" to kind,
-                                "isDemo" to isDemo,
                                 "isChallenge" to isChallenge,
                                 "isCommitmentMode" to isCommitment,
                                 "coldStartMs" to coldStartMs,
@@ -100,6 +99,37 @@ class UnlockRequestActivity : FlutterActivity() {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 if (launch != null) startActivity(launch)
+                            } catch (_: Exception) {}
+                        }
+                        finishAndRemoveTask()
+                    }
+                    "grantUninstallApproval" -> {
+                        val durationMinutes = call.argument<Int>("durationMinutes")
+                            ?: PolicyConstants.PASS_DURATION_MINUTES
+                        val expiresAtUtc = TemporaryPassManager.grantUninstallApproval(
+                            context = this,
+                            durationMinutes = durationMinutes
+                        )
+                        OverlayManager.getInstance(this).hideOverlay()
+                        result.success(expiresAtUtc)
+
+                        try {
+                            val uninstallIntent = Intent(
+                                Intent.ACTION_DELETE,
+                                Uri.fromParts("package", packageName, null)
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(uninstallIntent)
+                        } catch (_: Exception) {
+                            try {
+                                val appSettings = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", packageName, null)
+                                ).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                startActivity(appSettings)
                             } catch (_: Exception) {}
                         }
                         finishAndRemoveTask()

@@ -7,7 +7,6 @@ class PolicyConstants {
   static const int maxPassesPerDay = 3;
   static const int passDurationMinutes = 10;
   static const List<int> breathPauseSeconds = [10, 30, 60];
-  static const int demoBreathPauseSeconds = 3;
   static const int cleanDayMaxPasses = 2;
   static const int minGapBetweenPassesMinutes = 10;
 
@@ -18,8 +17,6 @@ class PolicyConstants {
   // T13 — Asymmetric rule loosening & cooldowns
   static const int loosenSmallWaitHours = 24;
   static const int loosenBigWaitHours = 72;
-  static const int demoLoosenSmallWaitMinutes = 1;
-  static const int demoLoosenBigWaitMinutes = 2;
   static const double loosenBigThreshold = 0.5;
   static const int loosenConfirmWindowHours = 24;
   static const int loosenMinDaysBetweenApproved = 4;
@@ -48,13 +45,7 @@ class PolicyConstants {
 
   static Duration loosenWaitDuration({
     required bool isBig,
-    required bool isDemoMode,
   }) {
-    if (isDemoMode) {
-      return Duration(
-        minutes: isBig ? demoLoosenBigWaitMinutes : demoLoosenSmallWaitMinutes,
-      );
-    }
     return Duration(
       hours: isBig ? loosenBigWaitHours : loosenSmallWaitHours,
     );

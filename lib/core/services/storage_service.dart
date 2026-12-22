@@ -14,10 +14,6 @@ final storageServiceProvider = Provider<StorageService>((ref) {
   return StorageService();
 });
 
-final demoModeProvider = StateProvider<bool>((ref) {
-  return ref.read(storageServiceProvider).isDemoMode();
-});
-
 class StorageService {
   static const String _lockBoxName = 'lock_entries';
   static const String _statsBoxName = 'user_stats';
@@ -47,14 +43,10 @@ class StorageService {
 
   Future<void> addLock(LockEntry entry) async {
     await _lockBox.put(entry.id, entry);
-    if (isDemoMode()) {
-      await markItemAsDemo(entry.id);
-    }
   }
 
   Future<void> removeLock(String id) async {
     await _lockBox.delete(id);
-    await unmarkDemoItem(id);
   }
 
   Future<List<LockEntry>> getActiveLocks({DateTime? nowUtc}) async {
@@ -93,14 +85,10 @@ class StorageService {
   // Quota Entry Methods
   Future<void> addQuota(QuotaEntry entry) async {
     await _quotaBox.put(entry.id, entry);
-    if (isDemoMode()) {
-      await markItemAsDemo(entry.id);
-    }
   }
 
   Future<void> removeQuota(String id) async {
     await _quotaBox.delete(id);
-    await unmarkDemoItem(id);
   }
 
   Future<List<QuotaEntry>> getAllQuotas({DateTime? nowUtc}) async {
@@ -209,16 +197,11 @@ class StorageService {
           });
         }
       } else {
-        final isDemoItem = isDemoLock(entry.id);
-        final effectiveEndMillis = isDemoItem
-            ? entry.startTime.add(const Duration(minutes: 2)).millisecondsSinceEpoch
-            : entry.endTime.millisecondsSinceEpoch;
         rules.add({
           "packageName": entry.packageName,
           "groupName": entry.appName,
           "isScheduled": false,
-          "isDemo": isDemoItem,
-          "endTimeMillis": effectiveEndMillis,
+          "endTimeMillis": entry.endTime.millisecondsSinceEpoch,
           if (entry.focusGoal != null && entry.focusGoal!.isNotEmpty) "focusGoal": entry.focusGoal!,
           if (entry.description != null && entry.description!.isNotEmpty) "description": entry.description!,
         });
@@ -539,48 +522,6 @@ class StorageService {
 
   DateTime? getLastDeletionTime() => getLastApprovedLoosenUtc()?.toLocal();
 
-  bool isDemoMode() {
-    try {
-      return _statsBox.get('demo_mode_enabled', defaultValue: false) as bool;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> setDemoMode(bool enabled) async {
-    await _statsBox.put('demo_mode_enabled', enabled);
-  }
-
-  Set<String> getDemoItemIds() {
-    try {
-      final raw = _statsBox.get('demo_item_ids', defaultValue: <dynamic>[]) as List<dynamic>;
-      return raw.map((e) => e.toString()).toSet();
-    } catch (_) {
-      return <String>{};
-    }
-  }
-
-  bool isDemoLock(String id) => getDemoItemIds().contains(id);
-
-  Future<void> markItemAsDemo(String id) async {
-    final ids = getDemoItemIds()..add(id);
-    await _statsBox.put('demo_item_ids', ids.toList());
-  }
-
-  Future<void> unmarkDemoItem(String id) async {
-    final ids = getDemoItemIds()..remove(id);
-    await _statsBox.put('demo_item_ids', ids.toList());
-  }
-
-  /// True if there is any active non-demo lock or quota rule.
-  /// Demo Mode cannot be enabled while real rules are active.
-  bool hasActiveNonDemoLocks() {
-    final demoIds = getDemoItemIds();
-    final hasRealLock = getActiveLocksSync().any((l) => !demoIds.contains(l.id));
-    final hasRealQuota = getAllQuotasSync().any((q) => !demoIds.contains(q.id));
-    return hasRealLock || hasRealQuota;
-  }
-
   /// Opt-in cloud sync for active lock rules (default OFF for privacy).
   bool isCloudRuleSyncEnabled() {
     try {
@@ -610,8 +551,6 @@ class StorageService {
   }
 
   bool canDeleteLockNow({String? itemId}) {
-    // Only locks explicitly created in Demo Mode bypass cooldown; real locks are never affected
-    if (itemId != null && isDemoLock(itemId)) return true;
     final lastDeletion = getLastDeletionTime();
     if (lastDeletion == null) return true;
     return DateTime.now().difference(lastDeletion) >= deletionCooldownDuration;

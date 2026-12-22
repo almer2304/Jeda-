@@ -416,11 +416,6 @@ class MainActivity : FlutterActivity() {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         result.success(null)
                     }
-                    "setDemoMode" -> {
-                        val enabled = call.argument<Boolean>("enabled") ?: false
-                        BlockRulesManager.saveDemoModeEnabled(this, enabled)
-                        result.success(null)
-                    }
                     "setSessionReminderEnabled" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: true
                         BlockRulesManager.saveSessionReminderEnabled(this, enabled)
@@ -440,6 +435,16 @@ class MainActivity : FlutterActivity() {
                             ?.apply()
                         HeartbeatScheduler.syncSchedule(this)
                         result.success(true)
+                    }
+                    "grantUninstallApproval" -> {
+                        val durationMinutes = call.argument<Int>("durationMinutes")
+                            ?: PolicyConstants.PASS_DURATION_MINUTES
+                        val expiresAtUtc = TemporaryPassManager.grantUninstallApproval(
+                            context = this,
+                            durationMinutes = durationMinutes
+                        )
+                        OverlayManager.getInstance(this).hideOverlay()
+                        result.success(expiresAtUtc)
                     }
                     "saveHeartbeatCredentials" -> {
                         val deviceId = call.argument<String>("deviceId") ?: ""

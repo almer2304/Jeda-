@@ -59,22 +59,6 @@ class AuthNotifier extends StateNotifier<AsyncValue<UserModel?>> {
     }
   }
 
-  /// Switches to one of the two pre-paired demo accounts ('owner' | 'trusted')
-  /// without revoking the other demo account's server token.
-  Future<UserModel?> loginDemo(String role) async {
-    state = const AsyncValue.loading();
-    try {
-      await FcmService.instance.onLogout();
-      await _apiService.loginDemo(role);
-      final user = await _apiService.getMe();
-      state = AsyncValue.data(user);
-      return user;
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
-      rethrow;
-    }
-  }
-
   Future<void> verifyOtpAndLogin(String email, String otpCode) async {
     state = const AsyncValue.loading();
     try {

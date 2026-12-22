@@ -201,7 +201,6 @@ void main() {
         mode: EnforcementMode.komitmen,
         restrictionKind: LockRestrictionKind.detox,
         isChallengeLinked: false,
-        isDemo: false,
       );
       expect(step1.blocked, isFalse);
       expect(step1.requiresApproval, isTrue);
@@ -224,7 +223,6 @@ void main() {
         oldRule: oldQuota,
         newRule: newQuota,
         nowUtc: baseUtc,
-        isDemoMode: false,
         isCommitmentMode: true,
       );
       expect(decision.action, RuleChangeAction.requireTrustedApproval);

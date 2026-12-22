@@ -13,18 +13,17 @@ import android.provider.Settings
  */
 object StrictModePolicy {
     data class RuleSummary(
-        val isDemo: Boolean,
         val isQuota: Boolean,
         val isScheduled: Boolean,
         val isCurrentlyBlocked: Boolean
     )
 
     /**
-     * Kunci Ketat is active ONLY when at least one real (non-demo) direct lock (detox penuh)
-     * is currently blocking. Demo rules, schedules, and quotas never trigger Kunci Ketat.
+     * Kunci Ketat is active ONLY when at least one direct lock (detox penuh)
+     * is currently blocking. Schedules and quotas never trigger Kunci Ketat.
      */
     fun isStrictModeActive(rules: List<RuleSummary>): Boolean {
-        return rules.any { !it.isDemo && !it.isQuota && !it.isScheduled && it.isCurrentlyBlocked }
+        return rules.any { !it.isQuota && !it.isScheduled && it.isCurrentlyBlocked }
     }
 
     /**
@@ -89,20 +88,31 @@ object StrictModeGuard {
     }
 
     /**
-     * Strict mode is active when a real (non-demo) direct lock (Kunci Ketat / detox penuh) is active.
-     * Demo rules never trigger strict mode, and toggling Demo Mode cannot bypass real locks.
+     * Strict mode is active when a direct lock (Kunci Ketat / detox penuh) is active.
      */
     fun isStrictModeActive(@Suppress("UNUSED_PARAMETER") context: Context): Boolean {
         return BlockRulesManager.hasStrictLockActive()
     }
 
     /**
+     * True while Mode Komitmen (Orang Terpercaya) is active on this device.
+     */
+    fun isCommitmentModeActive(context: Context): Boolean {
+        return BlockRulesManager.getSafePrefs(context)
+            ?.getBoolean("is_commitment_mode", false) ?: false
+    }
+
+    /**
      * Returns true if [packageName] should be blocked as an anti-bypass target right now.
+     * Lifted temporarily when the Trusted Person has approved uninstalling Jeda.
      */
     fun shouldBlockSystemPackage(context: Context, packageName: String): Boolean {
+        if (TemporaryPassManager.isUninstallApprovalActive(context)) {
+            return false
+        }
         return StrictModePolicy.shouldBlockPackage(
             packageName = packageName,
-            isStrictActive = isStrictModeActive(context),
+            isStrictActive = isStrictModeActive(context) || isCommitmentModeActive(context),
             protectedPackages = getProtectedSystemPackages(context)
         )
     }

@@ -120,7 +120,6 @@ class RuleChangeGate {
       oldRule: oldRule,
       newRule: newRule,
       nowUtc: nowUtc,
-      isDemoMode: storage.isDemoMode(),
       isCommitmentMode: storage.isCommitmentMode(),
       activeWindowEndUtc: activeWindowEndUtc,
       lastApprovedLoosenUtc: storage.getLastApprovedLoosenUtc(),

@@ -33,7 +33,7 @@ class LadderStep {
 
 /// Pure friction ladder engine for temporary unlock passes (T14a).
 /// - Max 3 passes/day total across all apps, 10 minutes each, no extensions.
-/// - Breath pause: 10s / 30s / 60s (3s in Mode Demo).
+/// - Breath pause: 10s / 30s / 60s.
 /// - Pass #3 warns that it breaks the streak BEFORE the breath pause starts.
 /// - Pass #4+: blocked in Mode Mandiri; requires Trusted Person approval in Mode Komitmen.
 /// - Detox penuh & challenge-linked locks: never eligible for passes.
@@ -56,7 +56,6 @@ class FrictionLadder {
     required EnforcementMode mode,
     LockRestrictionKind restrictionKind = LockRestrictionKind.schedule,
     bool isChallengeLinked = false,
-    bool isDemo = false,
     int? minutesSinceLastPassEnded,
   }) {
     final safeAttempt = attemptNoToday < 1 ? 1 : attemptNoToday;
@@ -76,8 +75,8 @@ class FrictionLadder {
       );
     }
 
-    // Mode Komitmen: EVERY temporary access attempt (including Detox Penuh & Mode Demo
-    // while Mode Komitmen is active, from attempt #1) requires Trusted Person approval.
+    // Mode Komitmen: EVERY temporary access attempt (including Detox Penuh
+    // from attempt #1) requires Trusted Person approval.
     if (mode == EnforcementMode.komitmen) {
       return LadderStep(
         attemptNoToday: safeAttempt,
@@ -92,7 +91,7 @@ class FrictionLadder {
       );
     }
 
-    // Mode Mandiri (or Mode Demo): 4th+ pass today is blocked
+    // Mode Mandiri: 4th+ pass today is blocked
     if (safeAttempt > PolicyConstants.maxPassesPerDay) {
       return LadderStep(
         attemptNoToday: safeAttempt,
@@ -107,10 +106,9 @@ class FrictionLadder {
       );
     }
 
-    // Minimum gap check between consecutive passes (skipped in Mode Demo or when disabled = 0)
+    // Minimum gap check between consecutive passes (skipped when disabled = 0)
     const minGap = PolicyConstants.minGapBetweenPassesMinutes;
-    if (!isDemo &&
-        minGap > 0 &&
+    if (minGap > 0 &&
         safeAttempt >= 2 &&
         minutesSinceLastPassEnded != null &&
         minutesSinceLastPassEnded < minGap) {
@@ -130,9 +128,7 @@ class FrictionLadder {
     }
 
     final pauseIdx = (safeAttempt - 1).clamp(0, PolicyConstants.breathPauseSeconds.length - 1);
-    final pauseSec = isDemo
-        ? PolicyConstants.demoBreathPauseSeconds
-        : PolicyConstants.breathPauseSeconds[pauseIdx];
+    final pauseSec = PolicyConstants.breathPauseSeconds[pauseIdx];
 
     final isSecond = safeAttempt == 2;
     final isThird = safeAttempt == PolicyConstants.maxPassesPerDay;

@@ -64,42 +64,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDemoMode = ref.watch(demoModeProvider);
     final inboxBadgeCount = ref.watch(inboxProvider.select((s) => s.totalBadgeCount));
     return Scaffold(
       body: Column(
         children: [
-          if (isDemoMode)
-            Container(
-              width: double.infinity,
-              color: const Color(0xFFD9822B),
-              padding: EdgeInsets.fromLTRB(
-                16,
-                MediaQuery.of(context).padding.top + 6,
-                16,
-                6,
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.science_outlined, size: 15, color: Colors.white),
-                  SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      'MODE DEMO • Tunggu 1–2 mnt & kunci demo bebas dihapus',
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           Expanded(
             child: IndexedStack(
               index: _currentIndex,
@@ -516,6 +484,10 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
             if (result.kind == 'loosen_rule') {
               final nowUtc = await nativeBridge.getTrustedNowUtc();
               await storage.applyConsumedCommitmentPendingChange(nowUtc);
+            } else if (result.kind == 'uninstall_jeda') {
+              await nativeBridge.grantUninstallApproval(
+                durationMinutes: result.requestedMinutes,
+              );
             }
           },
           onTerminalNotApproved: () {
@@ -839,7 +811,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
               const SizedBox(height: 10),
               Text(
                 req != null
-                    ? '${req.kind == 'loosen_rule' ? 'Pelonggaran aturan' : 'Izin buka ${req.requestedMinutes} menit'} untuk ${req.appLabel}.'
+                    ? '${req.kind == 'loosen_rule' ? 'Pelonggaran aturan' : req.kind == 'uninstall_jeda' ? 'Izin hapus Jeda' : 'Izin buka ${req.requestedMinutes} menit'} untuk ${req.appLabel}.'
                     : 'Permintaan pelonggaran untuk ${pending?.targetLabel ?? 'aturan'} sedang menunggu jawaban.',
                 style: JedaTypography.body.copyWith(color: JedaColors.textSecondary),
               ),
@@ -1686,10 +1658,8 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   Future<void> _confirmDeleteLock(LockEntry lock, BuildContext sheetCtx) async {
     final storage = ref.read(storageServiceProvider);
     final nativeBridge = ref.read(nativeBridgeServiceProvider);
-    final isDemo = storage.isDemoLock(lock.id);
     final oldSnap = RuleSnapshot.fromLockEntry(
       lock,
-      isDemo: isDemo,
       isChallengeLinked: _activeChallengePackages.contains(lock.packageName),
     );
     final activeWindowEndUtc = !lock.isScheduled && !lock.isExpiredAt(_currentTrustedNowUtc()) ? lock.endTime.toUtc() : null;
@@ -1718,9 +1688,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final confirmed = await JedaBottomSheet.showConfirmation(
       context: context,
       title: 'Hapus Penguncian "${lock.appName}"?',
-      message: isDemo
-          ? 'Kunci Mode Demo ini akan langsung dihapus tanpa mempengaruhi kunci nyata.'
-          : 'Aturan ini masih dalam masa tenggang 5 menit dan dapat langsung dihapus.',
+      message: 'Aturan ini masih dalam masa tenggang 5 menit dan dapat langsung dihapus.',
       confirmLabel: 'Ya, Hapus',
       cancelLabel: 'Tetap Fokus',
       isDestructive: true,
@@ -1968,8 +1936,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
   Future<void> _confirmDeleteQuota(QuotaEntry quota, BuildContext sheetCtx) async {
     final storage = ref.read(storageServiceProvider);
     final nativeBridge = ref.read(nativeBridgeServiceProvider);
-    final isDemo = storage.isDemoLock(quota.id);
-    final oldSnap = RuleSnapshot.fromQuotaEntry(quota, isDemo: isDemo);
+    final oldSnap = RuleSnapshot.fromQuotaEntry(quota);
 
     // Unified single policy gate (T13a/T13c)
     final canApplyNow = await RuleChangeGate.requestChange(
@@ -1994,9 +1961,7 @@ class _DashboardBodyState extends ConsumerState<DashboardBody> with WidgetsBindi
     final confirmed = await JedaBottomSheet.showConfirmation(
       context: context,
       title: 'Hapus Grup Kuota "${quota.groupName}"?',
-      message: isDemo
-          ? 'Kuota Mode Demo ini akan langsung dihapus tanpa mempengaruhi aturan nyata.'
-          : 'Aturan ini masih dalam masa tenggang 5 menit dan dapat langsung dihapus.',
+      message: 'Aturan ini masih dalam masa tenggang 5 menit dan dapat langsung dihapus.',
       confirmLabel: 'Ya, Hapus',
       cancelLabel: 'Tetap Fokus',
       isDestructive: true,

@@ -11,7 +11,6 @@ class ApiConstants {
   static const String resendOtp = '/auth/resend-otp';
   static const String login = '/auth/login';
   static const String loginGoogle = '/auth/google';
-  static const String demoLogin = '/auth/demo-login';
   static const String me = '/auth/me';
   static const String logout = '/auth/logout';
 
